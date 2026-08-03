@@ -1,17 +1,38 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:medsync/core/db/app_database.dart';
 import 'package:medsync/core/db/database_provider.dart';
+import 'package:medsync/core/db/seed_test_data.dart';
 
 // ---------------------------------------------------------------------------
-// Provider: fetch patient by id
+// Providers
 // ---------------------------------------------------------------------------
 
 final _patientDetailProvider =
     FutureProvider.autoDispose.family<Patient?, String>((ref, id) {
   final db = ref.watch(databaseProvider);
   return db.patientsDao.getPatientById(id);
+});
+
+final _visitsProvider =
+    FutureProvider.autoDispose.family<List<Visit>, String>((ref, patientId) {
+  final db = ref.watch(databaseProvider);
+  return db.visitsDao.getVisitsForPatient(patientId);
+});
+
+final _vitalsProvider =
+    FutureProvider.autoDispose.family<List<Vital>, String>((ref, patientId) {
+  final db = ref.watch(databaseProvider);
+  return db.vitalsDao.getVitalsForPatient(patientId);
+});
+
+final _vitalsChartProvider = FutureProvider.autoDispose
+    .family<List<Vital>, ({String patientId, String fieldName})>(
+        (ref, args) async {
+  final db = ref.watch(databaseProvider);
+  return db.vitalsDao.getVitalsForPatientByType(args.patientId, args.fieldName);
 });
 
 // ---------------------------------------------------------------------------
@@ -39,12 +60,48 @@ class PatientDetailScreen extends ConsumerWidget {
                     key: const Key('patient_edit_btn'),
                     tooltip: 'Edit patient',
                     icon: const Icon(Icons.edit_outlined),
-                    onPressed: () => context.push('/patients/new', extra: p)
-                        .then((_) => ref.invalidate(_patientDetailProvider(patientId))),
+                    onPressed: () => context
+                        .push('/patients/new', extra: p)
+                        .then((_) =>
+                            ref.invalidate(_patientDetailProvider(patientId))),
                   ),
-          ) ?? const SizedBox.shrink(),
+          ) ??
+              const SizedBox.shrink(),
+          // Debug: seed test visits+vitals
+          IconButton(
+            key: const Key('seed_test_data_btn'),
+            tooltip: 'Seed test data (dev)',
+            icon: const Text('🌱', style: TextStyle(fontSize: 18)),
+            onPressed: () async {
+              final db = ref.read(databaseProvider);
+              await seedTestVisitsAndVitals(db, patientId);
+              ref.invalidate(_visitsProvider(patientId));
+              ref.invalidate(_vitalsProvider(patientId));
+              ref.invalidate(_vitalsChartProvider(
+                  (patientId: patientId, fieldName: 'bloodPressure')));
+              ref.invalidate(_vitalsChartProvider(
+                  (patientId: patientId, fieldName: 'bloodSugar')));
+              ref.invalidate(_vitalsChartProvider(
+                  (patientId: patientId, fieldName: 'weight')));
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('✅ Test data seeded (3 visits + 4 vitals)'),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              }
+            },
+          ),
         ],
       ),
+      // FABs for Add Visit / Add Vitals
+      floatingActionButton: patientAsync.whenOrNull(
+        data: (p) => p == null
+            ? null
+            : _ActionButtons(patientId: patientId, ref: ref),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       body: patientAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
@@ -60,6 +117,57 @@ class PatientDetailScreen extends ConsumerWidget {
 }
 
 // ---------------------------------------------------------------------------
+// FAB row for Add Visit / Add Vitals
+// ---------------------------------------------------------------------------
+
+class _ActionButtons extends StatelessWidget {
+  const _ActionButtons({required this.patientId, required this.ref});
+
+  final String patientId;
+  final WidgetRef ref;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        FloatingActionButton.extended(
+          key: const Key('add_vitals_fab'),
+          heroTag: 'add_vitals',
+          icon: const Icon(Icons.monitor_heart_outlined),
+          label: const Text('Add Vitals'),
+          onPressed: () => context
+              .push('/patients/$patientId/vitals/new')
+              .then((_) => _invalidateAll(ref, patientId)),
+        ),
+        const SizedBox(height: 10),
+        FloatingActionButton.extended(
+          key: const Key('add_visit_fab'),
+          heroTag: 'add_visit',
+          icon: const Icon(Icons.add_circle_outline),
+          label: const Text('Add Visit'),
+          onPressed: () => context
+              .push('/patients/$patientId/visits/new')
+              .then((_) => _invalidateAll(ref, patientId)),
+        ),
+      ],
+    );
+  }
+
+  void _invalidateAll(WidgetRef ref, String patientId) {
+    ref.invalidate(_visitsProvider(patientId));
+    ref.invalidate(_vitalsProvider(patientId));
+    ref.invalidate(_vitalsChartProvider(
+        (patientId: patientId, fieldName: 'bloodPressure')));
+    ref.invalidate(_vitalsChartProvider(
+        (patientId: patientId, fieldName: 'bloodSugar')));
+    ref.invalidate(
+        _vitalsChartProvider((patientId: patientId, fieldName: 'weight')));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Profile body
 // ---------------------------------------------------------------------------
 
@@ -71,12 +179,11 @@ class _PatientProfile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dob = patient.dateOfBirth;
-    final dobText = dob != null
-        ? '${dob.day}/${dob.month}/${dob.year}'
-        : null;
+    final dobText =
+        dob != null ? '${dob.day}/${dob.month}/${dob.year}' : null;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
       children: [
         // ── Avatar / name banner ─────────────────────────────────────────────
         _NameBanner(patient: patient),
@@ -127,20 +234,18 @@ class _PatientProfile extends StatelessWidget {
           icon: Icons.info_outline,
           rows: [
             _DetailRow('Pregnancy Status', patient.pregnancyStatus),
-            _DetailRow(
-                'Has Disability', patient.hasDisability ? 'Yes' : 'No'),
+            _DetailRow('Has Disability', patient.hasDisability ? 'Yes' : 'No'),
             _DetailRow('Insurance', patient.insuranceInfo),
           ],
         ),
         const SizedBox(height: 16),
 
-        // ── Medical Timeline (placeholder — Day 2) ───────────────────────────
-        _PlaceholderSection(
-          title: 'Medical Timeline',
-          icon: Icons.timeline_rounded,
-          message: 'Visit history and clinical notes will appear here.\n'
-              'This section will be built out on Day 2.',
-        ),
+        // ── Vitals Trends chart ──────────────────────────────────────────────
+        _VitalsTrendsSection(patientId: patient.id),
+        const SizedBox(height: 16),
+
+        // ── Medical Timeline ─────────────────────────────────────────────────
+        _TimelineSection(patientId: patient.id),
         const SizedBox(height: 32),
       ],
     );
@@ -148,7 +253,785 @@ class _PatientProfile extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Widgets
+// Vitals Trends Section
+// ---------------------------------------------------------------------------
+
+class _VitalsTrendsSection extends ConsumerStatefulWidget {
+  const _VitalsTrendsSection({required this.patientId});
+  final String patientId;
+
+  @override
+  ConsumerState<_VitalsTrendsSection> createState() =>
+      _VitalsTrendsSectionState();
+}
+
+class _VitalsTrendsSectionState extends ConsumerState<_VitalsTrendsSection> {
+  String _selected = 'bloodPressure';
+
+  static const _options = {
+    'bloodPressure': 'Blood Pressure',
+    'bloodSugar': 'Blood Sugar',
+    'weight': 'Weight',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    final chartAsync = ref.watch(_vitalsChartProvider(
+        (patientId: widget.patientId, fieldName: _selected)));
+
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: Row(
+              children: [
+                Icon(Icons.show_chart_rounded,
+                    size: 16, color: cs.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'Vitals Trends',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+
+          // Dropdown
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                isDense: true,
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: _selected,
+                  isDense: true,
+                  isExpanded: true,
+                  items: _options.entries
+                      .map((e) => DropdownMenuItem(
+                          value: e.key, child: Text(e.value)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _selected = v);
+                  },
+                ),
+              ),
+            ),
+          ),
+
+          // Chart
+          Padding(
+            padding:
+                const EdgeInsets.only(left: 8, right: 16, bottom: 16),
+            child: SizedBox(
+              height: 200,
+              child: chartAsync.when(
+                loading: () =>
+                    const Center(child: CircularProgressIndicator()),
+                error: (e, _) =>
+                    Center(child: Text('Chart error: $e')),
+                data: (vitals) => _VitalsLineChart(
+                  vitals: vitals,
+                  fieldName: _selected,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Line chart widget
+// ---------------------------------------------------------------------------
+
+class _VitalsLineChart extends StatelessWidget {
+  const _VitalsLineChart({
+    required this.vitals,
+    required this.fieldName,
+  });
+
+  final List<Vital> vitals;
+  final String fieldName;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    if (vitals.length < 2) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.bar_chart_outlined,
+                color: cs.onSurfaceVariant.withAlpha(100), size: 40),
+            const SizedBox(height: 8),
+            Text(
+              'Not enough data yet',
+              style: TextStyle(
+                color: cs.onSurfaceVariant,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Build spot lists
+    List<FlSpot> buildSpots(double? Function(Vital) extractor) {
+      final result = <FlSpot>[];
+      for (var i = 0; i < vitals.length; i++) {
+        final v = extractor(vitals[i]);
+        if (v != null) result.add(FlSpot(i.toDouble(), v));
+      }
+      return result;
+    }
+
+    List<LineChartBarData> lineBars;
+
+    switch (fieldName) {
+      case 'bloodPressure':
+        final systolicSpots =
+            buildSpots((v) => v.bloodPressureSystolic?.toDouble());
+        final diastolicSpots =
+            buildSpots((v) => v.bloodPressureDiastolic?.toDouble());
+        lineBars = [
+          _lineBar(systolicSpots, color: cs.primary),
+          _lineBar(diastolicSpots, color: cs.tertiary),
+        ];
+      case 'bloodSugar':
+        lineBars = [
+          _lineBar(buildSpots((v) => v.bloodSugar), color: cs.secondary),
+        ];
+      case 'weight':
+        lineBars = [
+          _lineBar(buildSpots((v) => v.weightKg), color: Colors.teal),
+        ];
+      default:
+        lineBars = [];
+    }
+
+    // Date labels on x axis
+    String xLabel(double x) {
+      final idx = x.toInt();
+      if (idx < 0 || idx >= vitals.length) return '';
+      final dt = vitals[idx].recordedAt;
+      return '${_monthShort(dt.month)}${dt.year.toString().substring(2)}';
+    }
+
+    return LineChart(
+      LineChartData(
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          getDrawingHorizontalLine: (v) => FlLine(
+            color: cs.outlineVariant.withAlpha(80),
+            strokeWidth: 1,
+          ),
+        ),
+        titlesData: FlTitlesData(
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 36,
+              getTitlesWidget: (v, meta) => Text(
+                v.toStringAsFixed(0),
+                style: const TextStyle(fontSize: 10),
+              ),
+            ),
+          ),
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              interval: 1,
+              getTitlesWidget: (v, meta) => Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  xLabel(v),
+                  style: const TextStyle(fontSize: 9),
+                ),
+              ),
+            ),
+          ),
+          rightTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false)),
+          topTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false)),
+        ),
+        borderData: FlBorderData(show: false),
+        lineBarsData: lineBars,
+        lineTouchData: LineTouchData(
+          touchTooltipData: LineTouchTooltipData(
+            getTooltipColor: (_) => cs.surfaceContainerHighest,
+            getTooltipItems: (spots) => spots
+                .map((s) => LineTooltipItem(
+                      s.y.toStringAsFixed(1),
+                      TextStyle(
+                        color: cs.onSurface,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                    ))
+                .toList(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  LineChartBarData _lineBar(List<FlSpot> spots, {required Color color}) {
+    return LineChartBarData(
+      spots: spots,
+      isCurved: true,
+      color: color,
+      barWidth: 2.5,
+      dotData: FlDotData(
+        show: true,
+        getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+          radius: 4,
+          color: color,
+          strokeWidth: 2,
+          strokeColor: Colors.white,
+        ),
+      ),
+      belowBarData: BarAreaData(
+        show: true,
+        color: color.withAlpha(25),
+      ),
+    );
+  }
+
+  String _monthShort(int m) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return months[m - 1];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Timeline Section
+// ---------------------------------------------------------------------------
+
+/// A unified timeline entry that can be either a Visit or a Vital.
+sealed class _TimelineEntry {
+  DateTime get date;
+}
+
+class _VisitEntry extends _TimelineEntry {
+  _VisitEntry(this.visit);
+  final Visit visit;
+  @override
+  DateTime get date => visit.visitDate;
+}
+
+class _VitalEntry extends _TimelineEntry {
+  _VitalEntry(this.vital);
+  final Vital vital;
+  @override
+  DateTime get date => vital.recordedAt;
+}
+
+class _TimelineSection extends ConsumerWidget {
+  const _TimelineSection({required this.patientId});
+  final String patientId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    final visitsAsync = ref.watch(_visitsProvider(patientId));
+    final vitalsAsync = ref.watch(_vitalsProvider(patientId));
+
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: Row(
+              children: [
+                Icon(Icons.timeline_rounded, size: 16, color: cs.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'Medical Timeline',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+
+          // Body
+          if (visitsAsync.isLoading || vitalsAsync.isLoading)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (visitsAsync.hasError || vitalsAsync.hasError)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'Could not load timeline.',
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: cs.error),
+              ),
+            )
+          else
+            _TimelineBody(
+              visits: visitsAsync.value ?? [],
+              vitals: vitalsAsync.value ?? [],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TimelineBody extends StatelessWidget {
+  const _TimelineBody({required this.visits, required this.vitals});
+
+  final List<Visit> visits;
+  final List<Vital> vitals;
+
+  @override
+  Widget build(BuildContext context) {
+    // Merge into unified list
+    final List<_TimelineEntry> entries = [
+      ...visits.map(_VisitEntry.new),
+      ...vitals.map(_VitalEntry.new),
+    ]..sort((a, b) => b.date.compareTo(a.date));
+
+    if (entries.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(20),
+        child: Text(
+          'No visits or vitals recorded yet.\nTap "Add Visit" or "Add Vitals" to get started.',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontStyle: FontStyle.italic,
+              ),
+        ),
+      );
+    }
+
+    // Group by month-year
+    final grouped = <String, List<_TimelineEntry>>{};
+    for (final e in entries) {
+      final key = _monthYearKey(e.date);
+      grouped.putIfAbsent(key, () => []).add(e);
+    }
+
+    final sections = grouped.entries.toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final section in sections) ...[
+          _MonthHeader(label: section.key),
+          for (final entry in section.value) _TimelineTile(entry: entry),
+        ],
+      ],
+    );
+  }
+
+  String _monthYearKey(DateTime dt) {
+    const months = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ];
+    return '${months[dt.month - 1]} ${dt.year}';
+  }
+}
+
+class _MonthHeader extends StatelessWidget {
+  const _MonthHeader({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      color: cs.surfaceContainerHigh,
+      child: Text(
+        label,
+        style: theme.textTheme.labelMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: cs.onSurfaceVariant,
+          letterSpacing: 0.5,
+        ),
+      ),
+    );
+  }
+}
+
+class _TimelineTile extends StatelessWidget {
+  const _TimelineTile({required this.entry});
+  final _TimelineEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    final (icon, title, subtitle, color) = switch (entry) {
+      _VisitEntry(:final visit) => (
+          Icons.local_hospital_outlined,
+          visit.reason ?? 'Visit',
+          _visitSubtitle(visit),
+          cs.primary,
+        ),
+      _VitalEntry(:final vital) => (
+          Icons.monitor_heart_outlined,
+          _vitalTitle(vital),
+          _vitalSubtitle(vital),
+          cs.tertiary,
+        ),
+    };
+
+    return InkWell(
+      onTap: () => _showDetail(context, entry),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Left: icon + date column
+            Column(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: color.withAlpha(25),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, size: 18, color: color),
+                ),
+                Container(width: 1.5, height: 32, color: cs.outlineVariant),
+              ],
+            ),
+            const SizedBox(width: 12),
+            // Right: content
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _formatDate(entry.date),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, size: 16),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _visitSubtitle(Visit v) {
+    final parts = <String>[];
+    if (v.diagnosis != null && v.diagnosis!.isNotEmpty) {
+      parts.add('Dx: ${v.diagnosis}');
+    }
+    if (v.prescriptionNotes != null && v.prescriptionNotes!.isNotEmpty) {
+      parts.add('Rx: ${v.prescriptionNotes}');
+    }
+    return parts.join(' · ');
+  }
+
+  String _vitalTitle(Vital v) {
+    if (v.bloodPressureSystolic != null && v.bloodPressureDiastolic != null) {
+      return 'BP ${v.bloodPressureSystolic}/${v.bloodPressureDiastolic} mmHg';
+    }
+    if (v.weightKg != null) return 'Weight ${v.weightKg} kg';
+    if (v.temperature != null) return 'Temp ${v.temperature}°C';
+    if (v.bloodSugar != null) return 'Blood Sugar ${v.bloodSugar} mg/dL';
+    return 'Vitals Reading';
+  }
+
+  String _vitalSubtitle(Vital v) {
+    final parts = <String>[];
+    if (v.pulse != null) parts.add('Pulse: ${v.pulse} bpm');
+    if (v.oxygenSaturation != null) parts.add('SpO₂: ${v.oxygenSaturation}%');
+    if (v.bmi != null) parts.add('BMI: ${v.bmi!.toStringAsFixed(1)}');
+    return parts.join(' · ');
+  }
+
+  void _showDetail(BuildContext context, _TimelineEntry entry) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => switch (entry) {
+        _VisitEntry(:final visit) => _VisitDetailSheet(visit: visit),
+        _VitalEntry(:final vital) => _VitalDetailSheet(vital: vital),
+      },
+    );
+  }
+
+  String _formatDate(DateTime dt) =>
+      '${_pad(dt.day)}/${_pad(dt.month)}/${dt.year}';
+
+  String _pad(int v) => v.toString().padLeft(2, '0');
+}
+
+// ---------------------------------------------------------------------------
+// Detail bottom sheets
+// ---------------------------------------------------------------------------
+
+class _VisitDetailSheet extends StatelessWidget {
+  const _VisitDetailSheet({required this.visit});
+  final Visit visit;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.6,
+      minChildSize: 0.3,
+      maxChildSize: 0.92,
+      builder: (_, controller) => Container(
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: ListView(
+          controller: controller,
+          padding: const EdgeInsets.all(20),
+          children: [
+            // Handle
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: cs.outlineVariant,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                Icon(Icons.local_hospital_outlined, color: cs.primary),
+                const SizedBox(width: 10),
+                Text(
+                  'Visit Details',
+                  style: theme.textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _SheetRow('Date', _fmtDateTime(visit.visitDate)),
+            if (visit.reason != null && visit.reason!.isNotEmpty)
+              _SheetRow('Reason', visit.reason!),
+            if (visit.symptoms != null && visit.symptoms!.isNotEmpty)
+              _SheetRow('Symptoms', visit.symptoms!),
+            if (visit.diagnosis != null && visit.diagnosis!.isNotEmpty)
+              _SheetRow('Diagnosis', visit.diagnosis!),
+            if (visit.prescriptionNotes != null &&
+                visit.prescriptionNotes!.isNotEmpty)
+              _SheetRow('Prescription', visit.prescriptionNotes!),
+            if (visit.notes != null && visit.notes!.isNotEmpty)
+              _SheetRow('Notes', visit.notes!),
+            if (visit.followUpDate != null)
+              _SheetRow('Follow-up', _fmtDate(visit.followUpDate!)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _fmtDateTime(DateTime dt) =>
+      '${_p(dt.day)}/${_p(dt.month)}/${dt.year}  ${_p(dt.hour)}:${_p(dt.minute)}';
+
+  String _fmtDate(DateTime dt) => '${_p(dt.day)}/${_p(dt.month)}/${dt.year}';
+
+  String _p(int v) => v.toString().padLeft(2, '0');
+}
+
+class _VitalDetailSheet extends StatelessWidget {
+  const _VitalDetailSheet({required this.vital});
+  final Vital vital;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.6,
+      minChildSize: 0.3,
+      maxChildSize: 0.92,
+      builder: (_, controller) => Container(
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: ListView(
+          controller: controller,
+          padding: const EdgeInsets.all(20),
+          children: [
+            // Handle
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: cs.outlineVariant,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                Icon(Icons.monitor_heart_outlined, color: cs.tertiary),
+                const SizedBox(width: 10),
+                Text(
+                  'Vitals Reading',
+                  style: theme.textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _SheetRow('Recorded At', _fmtDateTime(vital.recordedAt)),
+            if (vital.temperature != null)
+              _SheetRow('Temperature', '${vital.temperature} °C'),
+            if (vital.pulse != null)
+              _SheetRow('Pulse', '${vital.pulse} bpm'),
+            if (vital.respirationRate != null)
+              _SheetRow('Respiration Rate', '${vital.respirationRate} /min'),
+            if (vital.bloodPressureSystolic != null ||
+                vital.bloodPressureDiastolic != null)
+              _SheetRow(
+                'Blood Pressure',
+                '${vital.bloodPressureSystolic ?? '–'}/${vital.bloodPressureDiastolic ?? '–'} mmHg',
+              ),
+            if (vital.oxygenSaturation != null)
+              _SheetRow('SpO₂', '${vital.oxygenSaturation}%'),
+            if (vital.heightCm != null)
+              _SheetRow('Height', '${vital.heightCm} cm'),
+            if (vital.weightKg != null)
+              _SheetRow('Weight', '${vital.weightKg} kg'),
+            if (vital.bmi != null)
+              _SheetRow('BMI', vital.bmi!.toStringAsFixed(1)),
+            if (vital.bloodSugar != null)
+              _SheetRow('Blood Sugar', '${vital.bloodSugar} mg/dL'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _fmtDateTime(DateTime dt) =>
+      '${_p(dt.day)}/${_p(dt.month)}/${dt.year}  ${_p(dt.hour)}:${_p(dt.minute)}';
+
+  String _p(int v) => v.toString().padLeft(2, '0');
+}
+
+class _SheetRow extends StatelessWidget {
+  const _SheetRow(this.label, this.value);
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 130,
+            child: Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(value, style: theme.textTheme.bodySmall),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Existing reusable widgets (kept intact)
 // ---------------------------------------------------------------------------
 
 class _NameBanner extends StatelessWidget {
@@ -226,7 +1109,8 @@ class _DetailSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final visibleRows = rows.where((r) => r.value != null && r.value!.isNotEmpty).toList();
+    final visibleRows =
+        rows.where((r) => r.value != null && r.value!.isNotEmpty).toList();
 
     return Container(
       decoration: BoxDecoration(
@@ -308,90 +1192,6 @@ class _DetailRowTile extends StatelessWidget {
             child: Text(
               value,
               style: theme.textTheme.bodySmall,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PlaceholderSection extends StatelessWidget {
-  const _PlaceholderSection({
-    required this.title,
-    required this.icon,
-    required this.message,
-  });
-
-  final String title;
-  final IconData icon;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant,
-          style: BorderStyle.solid,
-        ),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-            child: Row(
-              children: [
-                Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
-                const SizedBox(width: 8),
-                Text(
-                  title,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.tertiaryContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    'Coming Day 2',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.tertiary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.construction_outlined,
-                  color: theme.colorScheme.onSurfaceVariant.withAlpha(120),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    message,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                ),
-              ],
             ),
           ),
         ],

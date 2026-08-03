@@ -7,6 +7,8 @@ import 'package:medsync/features/home/home_screen.dart';
 import 'package:medsync/features/patients/patient_detail_screen.dart';
 import 'package:medsync/features/patients/patient_new_screen.dart';
 import 'package:medsync/features/patients/patients_list_screen.dart';
+import 'package:medsync/features/patients/visit_new_screen.dart';
+import 'package:medsync/features/patients/vitals_new_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   // GoRouter will refresh its redirect whenever auth state changes.
@@ -56,6 +58,29 @@ final routerProvider = Provider<GoRouter>((ref) {
               final patientId = state.pathParameters['id']!;
               return PatientDetailScreen(patientId: patientId);
             },
+            routes: [
+              // ── New Visit ────────────────────────────────────────────────
+              GoRoute(
+                path: 'visits/new',
+                builder: (context, state) {
+                  final patientId = state.pathParameters['id']!;
+                  return VisitNewScreen(patientId: patientId);
+                },
+              ),
+              // ── New Vitals ───────────────────────────────────────────────
+              GoRoute(
+                path: 'vitals/new',
+                builder: (context, state) {
+                  final patientId = state.pathParameters['id']!;
+                  // extra may carry a visitId if launched from within a visit.
+                  final visitId = state.extra as String?;
+                  return VitalsNewScreen(
+                    patientId: patientId,
+                    visitId: visitId,
+                  );
+                },
+              ),
+            ],
           ),
         ],
       ),
