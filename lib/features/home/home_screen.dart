@@ -15,6 +15,8 @@ class HomeScreen extends ConsumerWidget {
 
     // Live total patient count.
     final patientsAsync = ref.watch(_totalPatientsProvider);
+    // Live pending sync count.
+    final pendingSyncAsync = ref.watch(_pendingSyncCountProvider);
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -104,7 +106,11 @@ class HomeScreen extends ConsumerWidget {
                     child: _StatCard(
                       icon: Icons.cloud_off_rounded,
                       label: 'Pending Sync',
-                      value: '0',
+                      value: pendingSyncAsync.when(
+                        data: (n) => '$n',
+                        loading: () => '—',
+                        error: (e, st) => '?',
+                      ),
                       color: colorScheme.tertiaryContainer,
                       iconColor: colorScheme.tertiary,
                     ),
@@ -156,6 +162,15 @@ final _totalPatientsProvider = FutureProvider<int>((ref) async {
   final db = ref.watch(databaseProvider);
   final patients = await db.patientsDao.getAllPatients();
   return patients.length;
+});
+
+// ---------------------------------------------------------------------------
+// Pending sync count stream provider
+// ---------------------------------------------------------------------------
+
+final _pendingSyncCountProvider = StreamProvider<int>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.syncQueueDao.watchPendingCount();
 });
 
 // ---------------------------------------------------------------------------

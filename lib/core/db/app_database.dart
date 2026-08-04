@@ -2,11 +2,15 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:medsync/core/db/daos/documents_dao.dart';
 import 'package:medsync/core/db/daos/patients_dao.dart';
+import 'package:medsync/core/db/daos/sync_queue_dao.dart';
 import 'package:medsync/core/db/daos/users_dao.dart';
 import 'package:medsync/core/db/daos/visits_dao.dart';
 import 'package:medsync/core/db/daos/vitals_dao.dart';
+import 'package:medsync/core/db/tables/documents_table.dart';
 import 'package:medsync/core/db/tables/patients_table.dart';
+import 'package:medsync/core/db/tables/sync_queue_table.dart';
 import 'package:medsync/core/db/tables/users_table.dart';
 import 'package:medsync/core/db/tables/visits_table.dart';
 import 'package:medsync/core/db/tables/vitals_table.dart';
@@ -16,8 +20,8 @@ import 'package:crypto/crypto.dart';
 part 'app_database.g.dart';
 
 @DriftDatabase(
-  tables: [Patients, Users, Visits, Vitals],
-  daos: [PatientsDao, UsersDao, VisitsDao, VitalsDao],
+  tables: [Patients, Users, Visits, Vitals, Documents, SyncQueue],
+  daos: [PatientsDao, UsersDao, VisitsDao, VitalsDao, DocumentsDao, SyncQueueDao],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
@@ -31,9 +35,13 @@ class AppDatabase extends _$AppDatabase {
   VisitsDao get visitsDao => VisitsDao(this);
   @override
   VitalsDao get vitalsDao => VitalsDao(this);
+  @override
+  DocumentsDao get documentsDao => DocumentsDao(this);
+  @override
+  SyncQueueDao get syncQueueDao => SyncQueueDao(this);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -80,6 +88,18 @@ class AppDatabase extends _$AppDatabase {
     await customStatement(
       'CREATE INDEX IF NOT EXISTS idx_vitals_patient_recorded '
       'ON vitals(patient_id, recorded_at DESC)',
+    );
+
+    // Index: all documents for a patient sorted by capturedAt
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_documents_patient_id '
+      'ON documents(patient_id)',
+    );
+
+    // Index: pending sync entries by createdAt for drain ordering
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_sync_queue_status '
+      'ON sync_queue(status, created_at)',
     );
   }
 

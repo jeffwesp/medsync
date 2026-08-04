@@ -4,6 +4,8 @@ import 'package:medsync/core/db/app_database.dart';
 import 'package:medsync/features/auth/auth_provider.dart';
 import 'package:medsync/features/auth/login_screen.dart';
 import 'package:medsync/features/home/home_screen.dart';
+import 'package:medsync/features/patients/document_capture_screen.dart';
+import 'package:medsync/features/patients/document_detail_screen.dart';
 import 'package:medsync/features/patients/patient_detail_screen.dart';
 import 'package:medsync/features/patients/patient_new_screen.dart';
 import 'package:medsync/features/patients/patients_list_screen.dart';
@@ -78,6 +80,22 @@ final routerProvider = Provider<GoRouter>((ref) {
                     patientId: patientId,
                     visitId: visitId,
                   );
+                },
+              ),
+              // ── Capture Document ─────────────────────────────────────────
+              GoRoute(
+                path: 'documents/new',
+                builder: (context, state) {
+                  final patientId = state.pathParameters['id']!;
+                  return DocumentCaptureScreen(patientId: patientId);
+                },
+              ),
+              // ── Document Detail ────────────────────────────────────────────
+              GoRoute(
+                path: 'documents/:docId',
+                builder: (context, state) {
+                  final docId = state.pathParameters['docId']!;
+                  return DocumentDetailScreen(documentId: docId);
                 },
               ),
             ],

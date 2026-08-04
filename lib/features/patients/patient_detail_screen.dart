@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:medsync/core/db/app_database.dart';
 import 'package:medsync/core/db/database_provider.dart';
 import 'package:medsync/core/db/seed_test_data.dart';
+import 'package:medsync/features/patients/document_capture_screen.dart';
 
 // ---------------------------------------------------------------------------
 // Providers
@@ -26,6 +29,12 @@ final _vitalsProvider =
     FutureProvider.autoDispose.family<List<Vital>, String>((ref, patientId) {
   final db = ref.watch(databaseProvider);
   return db.vitalsDao.getVitalsForPatient(patientId);
+});
+
+final _docsProvider =
+    FutureProvider.autoDispose.family<List<Document>, String>((ref, patientId) {
+  final db = ref.watch(databaseProvider);
+  return db.documentsDao.getDocumentsForPatient(patientId);
 });
 
 final _vitalsChartProvider = FutureProvider.autoDispose
@@ -151,6 +160,18 @@ class _ActionButtons extends StatelessWidget {
               .push('/patients/$patientId/visits/new')
               .then((_) => _invalidateAll(ref, patientId)),
         ),
+        const SizedBox(height: 10),
+        FloatingActionButton.extended(
+          key: const Key('add_report_fab'),
+          heroTag: 'add_report',
+          icon: const Icon(Icons.document_scanner_outlined),
+          label: const Text('Add Report'),
+          backgroundColor: Theme.of(context).colorScheme.tertiary,
+          foregroundColor: Theme.of(context).colorScheme.onTertiary,
+          onPressed: () => context
+              .push('/patients/$patientId/documents/new')
+              .then((_) => _invalidateAll(ref, patientId)),
+        ),
       ],
     );
   }
@@ -158,6 +179,7 @@ class _ActionButtons extends StatelessWidget {
   void _invalidateAll(WidgetRef ref, String patientId) {
     ref.invalidate(_visitsProvider(patientId));
     ref.invalidate(_vitalsProvider(patientId));
+    ref.invalidate(_docsProvider(patientId));
     ref.invalidate(_vitalsChartProvider(
         (patientId: patientId, fieldName: 'bloodPressure')));
     ref.invalidate(_vitalsChartProvider(
@@ -246,6 +268,10 @@ class _PatientProfile extends StatelessWidget {
 
         // ── Medical Timeline ─────────────────────────────────────────────────
         _TimelineSection(patientId: patient.id),
+        const SizedBox(height: 16),
+
+        // ── Reports & Documents ──────────────────────────────────────────────
+        _DocumentsSection(patientId: patient.id),
         const SizedBox(height: 32),
       ],
     );
@@ -1196,6 +1222,162 @@ class _DetailRowTile extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Reports & Documents Section
+// ---------------------------------------------------------------------------
+
+class _DocumentsSection extends ConsumerWidget {
+  const _DocumentsSection({required this.patientId});
+
+  final String patientId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final docsAsync = ref.watch(_docsProvider(patientId));
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: Row(
+              children: [
+                Icon(Icons.folder_copy_outlined, size: 16, color: cs.tertiary),
+                const SizedBox(width: 8),
+                Text(
+                  'Reports & Documents',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                docsAsync.whenOrNull(
+                      data: (docs) => Text(
+                        '${docs.length}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ) ??
+                    const SizedBox.shrink(),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          docsAsync.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.all(20),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            error: (e, _) => Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text('Error: $e'),
+            ),
+            data: (docs) {
+              if (docs.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Center(
+                    child: Column(
+                      children: [
+                        Icon(Icons.document_scanner_outlined,
+                            size: 36, color: cs.outline),
+                        const SizedBox(height: 8),
+                        Text(
+                          'No documents yet',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              return ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: docs.length,
+                separatorBuilder: (ctx, idx) => const Divider(height: 1),
+                itemBuilder: (context, i) {
+                  final doc = docs[i];
+                  return _DocumentTile(doc: doc, patientId: patientId);
+                },
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DocumentTile extends StatelessWidget {
+  const _DocumentTile({required this.doc, required this.patientId});
+
+  final Document doc;
+  final String patientId;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    final isPdf = doc.localFilePath.toLowerCase().endsWith('.pdf');
+    final file = File(doc.localFilePath);
+    final fileExists = file.existsSync();
+
+    final typeLabel = DocumentType.values
+        .where((e) => e.value == doc.documentType)
+        .map((e) => e.label)
+        .firstOrNull ?? doc.documentType;
+
+    return ListTile(
+      onTap: () => context.push(
+        '/patients/$patientId/documents/${doc.id}',
+      ),
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: !fileExists
+              ? Container(
+                  color: cs.surfaceContainerHighest,
+                  child: Icon(Icons.broken_image_outlined,
+                      color: cs.outline, size: 24),
+                )
+              : isPdf
+                  ? Container(
+                      color: cs.tertiaryContainer,
+                      child: Icon(Icons.picture_as_pdf_rounded,
+                          color: cs.tertiary, size: 28),
+                    )
+                  : Image.file(file, fit: BoxFit.cover),
+        ),
+      ),
+      title: Text(
+        typeLabel,
+        style: theme.textTheme.bodyMedium
+            ?.copyWith(fontWeight: FontWeight.w600),
+      ),
+      subtitle: Text(
+        '${doc.capturedAt.day}/${doc.capturedAt.month}/${doc.capturedAt.year}',
+        style: theme.textTheme.bodySmall
+            ?.copyWith(color: cs.onSurfaceVariant),
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded),
     );
   }
 }

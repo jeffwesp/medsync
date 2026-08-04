@@ -8,6 +8,7 @@ mixin _$VitalsDaoMixin on DatabaseAccessor<AppDatabase> {
   $UsersTable get users => attachedDatabase.users;
   $VisitsTable get visits => attachedDatabase.visits;
   $VitalsTable get vitals => attachedDatabase.vitals;
+  $SyncQueueTable get syncQueue => attachedDatabase.syncQueue;
   VitalsDaoManager get managers => VitalsDaoManager(this);
 }
 
@@ -22,4 +23,6 @@ class VitalsDaoManager {
       $$VisitsTableTableManager(_db.attachedDatabase, _db.visits);
   $$VitalsTableTableManager get vitals =>
       $$VitalsTableTableManager(_db.attachedDatabase, _db.vitals);
+  $$SyncQueueTableTableManager get syncQueue =>
+      $$SyncQueueTableTableManager(_db.attachedDatabase, _db.syncQueue);
 }

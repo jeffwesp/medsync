@@ -66,5 +66,13 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>MedSync needs camera access to capture lab reports and documents for patient records.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>MedSync needs photo library access to select existing lab reports or document images.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>MedSync may save captured images to your photo library.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>MedSync needs document access to pick and store PDF reports for patients.</string>
 </dict>
 </plist>

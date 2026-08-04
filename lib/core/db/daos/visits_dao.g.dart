@@ -7,6 +7,7 @@ mixin _$VisitsDaoMixin on DatabaseAccessor<AppDatabase> {
   $PatientsTable get patients => attachedDatabase.patients;
   $UsersTable get users => attachedDatabase.users;
   $VisitsTable get visits => attachedDatabase.visits;
+  $SyncQueueTable get syncQueue => attachedDatabase.syncQueue;
   VisitsDaoManager get managers => VisitsDaoManager(this);
 }
 
@@ -19,4 +20,6 @@ class VisitsDaoManager {
       $$UsersTableTableManager(_db.attachedDatabase, _db.users);
   $$VisitsTableTableManager get visits =>
       $$VisitsTableTableManager(_db.attachedDatabase, _db.visits);
+  $$SyncQueueTableTableManager get syncQueue =>
+      $$SyncQueueTableTableManager(_db.attachedDatabase, _db.syncQueue);
 }

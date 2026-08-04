@@ -5,6 +5,7 @@ part of 'patients_dao.dart';
 // ignore_for_file: type=lint
 mixin _$PatientsDaoMixin on DatabaseAccessor<AppDatabase> {
   $PatientsTable get patients => attachedDatabase.patients;
+  $SyncQueueTable get syncQueue => attachedDatabase.syncQueue;
   PatientsDaoManager get managers => PatientsDaoManager(this);
 }
 
@@ -13,4 +14,6 @@ class PatientsDaoManager {
   PatientsDaoManager(this._db);
   $$PatientsTableTableManager get patients =>
       $$PatientsTableTableManager(_db.attachedDatabase, _db.patients);
+  $$SyncQueueTableTableManager get syncQueue =>
+      $$SyncQueueTableTableManager(_db.attachedDatabase, _db.syncQueue);
 }
