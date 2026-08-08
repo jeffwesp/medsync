@@ -9,6 +9,7 @@ import 'package:medsync/core/db/app_database.dart';
 import 'package:medsync/core/db/database_provider.dart';
 import 'package:medsync/core/db/seed_test_data.dart';
 import 'package:medsync/features/patients/document_capture_screen.dart';
+import 'package:medsync/shared/widgets/error_snackbar.dart';
 
 // ---------------------------------------------------------------------------
 // Providers
@@ -20,29 +21,32 @@ final _patientDetailProvider =
   return db.patientsDao.getPatientById(id);
 });
 
+// StreamProvider so timeline auto-refreshes when sync writes new records.
 final _visitsProvider =
-    FutureProvider.autoDispose.family<List<Visit>, String>((ref, patientId) {
+    StreamProvider.autoDispose.family<List<Visit>, String>((ref, patientId) {
   final db = ref.watch(databaseProvider);
-  return db.visitsDao.getVisitsForPatient(patientId);
+  return db.visitsDao.watchVisitsForPatient(patientId);
 });
 
 final _vitalsProvider =
-    FutureProvider.autoDispose.family<List<Vital>, String>((ref, patientId) {
+    StreamProvider.autoDispose.family<List<Vital>, String>((ref, patientId) {
   final db = ref.watch(databaseProvider);
-  return db.vitalsDao.getVitalsForPatient(patientId);
+  return db.vitalsDao
+      .watchVitalsForPatient(patientId);
 });
 
 final _docsProvider =
-    FutureProvider.autoDispose.family<List<Document>, String>((ref, patientId) {
+    StreamProvider.autoDispose.family<List<Document>, String>((ref, patientId) {
   final db = ref.watch(databaseProvider);
-  return db.documentsDao.getDocumentsForPatient(patientId);
+  return db.documentsDao.watchDocumentsForPatient(patientId);
 });
 
-final _vitalsChartProvider = FutureProvider.autoDispose
+final _vitalsChartProvider = StreamProvider.autoDispose
     .family<List<Vital>, ({String patientId, String fieldName})>(
-        (ref, args) async {
+        (ref, args) {
   final db = ref.watch(databaseProvider);
-  return db.vitalsDao.getVitalsForPatientByType(args.patientId, args.fieldName);
+  return db.vitalsDao
+      .watchVitalsForPatientByType(args.patientId, args.fieldName);
 });
 
 // ---------------------------------------------------------------------------
@@ -80,54 +84,7 @@ class PatientDetailScreen extends ConsumerWidget {
           patientAsync.whenOrNull(
             data: (p) => p == null
                 ? null
-                : IconButton(
-                    key: const Key('patient_delete_btn'),
-                    tooltip: 'Delete patient',
-                    icon: Icon(Icons.delete_outline,
-                        color: Theme.of(context).colorScheme.error),
-                    onPressed: () async {
-                      final confirm = await showDialog<bool>(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          title: const Text('Delete Patient?'),
-                          content: Text(
-                            'This will permanently delete "${p.name}" and all '
-                            'associated data. This action cannot be undone.',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx, false),
-                              child: const Text('Cancel'),
-                            ),
-                            FilledButton(
-                              style: FilledButton.styleFrom(
-                                backgroundColor:
-                                    Theme.of(ctx).colorScheme.error,
-                                foregroundColor:
-                                    Theme.of(ctx).colorScheme.onError,
-                              ),
-                              onPressed: () => Navigator.pop(ctx, true),
-                              child: const Text('Delete'),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (confirm == true && context.mounted) {
-                        final db = ref.read(databaseProvider);
-                        await db.patientsDao.deletePatient(p.id);
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                  '${p.name} has been deleted.'),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                          context.go('/patients');
-                        }
-                      }
-                    },
-                  ),
+                : _DeleteButton(patient: p),
           ) ??
               const SizedBox.shrink(),
           // Debug: seed test visits+vitals
@@ -137,22 +94,19 @@ class PatientDetailScreen extends ConsumerWidget {
             icon: const Text('🌱', style: TextStyle(fontSize: 18)),
             onPressed: () async {
               final db = ref.read(databaseProvider);
-              await seedTestVisitsAndVitals(db, patientId);
-              ref.invalidate(_visitsProvider(patientId));
-              ref.invalidate(_vitalsProvider(patientId));
-              ref.invalidate(_vitalsChartProvider(
-                  (patientId: patientId, fieldName: 'bloodPressure')));
-              ref.invalidate(_vitalsChartProvider(
-                  (patientId: patientId, fieldName: 'bloodSugar')));
-              ref.invalidate(_vitalsChartProvider(
-                  (patientId: patientId, fieldName: 'weight')));
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('✅ Test data seeded (3 visits + 4 vitals)'),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
+              try {
+                await seedTestVisitsAndVitals(db, patientId);
+                // Stream providers auto-update — no invalidate needed.
+                if (context.mounted) {
+                  AppSnackbar.showSuccess(
+                    context,
+                    '✅ Test data seeded (3 visits + 4 vitals)',
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  AppSnackbar.showError(context, 'Seed failed: $e');
+                }
               }
             },
           ),
@@ -230,16 +184,111 @@ class _ActionButtons extends StatelessWidget {
     );
   }
 
-  void _invalidateAll(WidgetRef ref, String patientId) {
-    ref.invalidate(_visitsProvider(patientId));
-    ref.invalidate(_vitalsProvider(patientId));
-    ref.invalidate(_docsProvider(patientId));
-    ref.invalidate(_vitalsChartProvider(
-        (patientId: patientId, fieldName: 'bloodPressure')));
-    ref.invalidate(_vitalsChartProvider(
-        (patientId: patientId, fieldName: 'bloodSugar')));
-    ref.invalidate(
-        _vitalsChartProvider((patientId: patientId, fieldName: 'weight')));
+  // Stream providers react to DB changes automatically — no need to invalidate
+  // on pop. Keep this for any future non-stream providers.
+  void _invalidateAll(WidgetRef ref, String patientId) {}
+}
+
+// ---------------------------------------------------------------------------
+// Delete button with loading state and error handling
+// ---------------------------------------------------------------------------
+
+class _DeleteButton extends ConsumerStatefulWidget {
+  const _DeleteButton({required this.patient});
+  final Patient patient;
+  @override
+  ConsumerState<_DeleteButton> createState() => _DeleteButtonState();
+}
+
+class _DeleteButtonState extends ConsumerState<_DeleteButton> {
+  bool _deleting = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_deleting) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16),
+        child: SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    return IconButton(
+      key: const Key('patient_delete_btn'),
+      tooltip: 'Delete patient',
+      icon: Icon(Icons.delete_outline,
+          color: Theme.of(context).colorScheme.error),
+      onPressed: () async {
+        // Capture BuildContext-derived values before any async gap.
+        final messenger = ScaffoldMessenger.of(context);
+        final router = GoRouter.of(context);
+        final errorColor = Theme.of(context).colorScheme.error;
+        final patientName = widget.patient.name;
+
+        final confirm = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Delete Patient?'),
+            content: Text(
+              'This will permanently delete "$patientName" and all '
+              'associated data. This action cannot be undone.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(ctx).colorScheme.error,
+                  foregroundColor: Theme.of(ctx).colorScheme.onError,
+                ),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+        );
+        if (confirm == true && mounted) {
+          setState(() => _deleting = true);
+          try {
+            final db = ref.read(databaseProvider);
+            await db.patientsDao.deletePatient(widget.patient.id);
+            if (mounted) {
+              messenger.hideCurrentSnackBar();
+              messenger.showSnackBar(SnackBar(
+                content: Row(children: [
+                  const Icon(Icons.check_circle_outline,
+                      color: Colors.white, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('$patientName has been deleted.')),
+                ]),
+                behavior: SnackBarBehavior.floating,
+                duration: const Duration(seconds: 3),
+              ));
+              router.go('/patients');
+            }
+          } catch (e) {
+            if (mounted) {
+              setState(() => _deleting = false);
+              messenger.hideCurrentSnackBar();
+              messenger.showSnackBar(SnackBar(
+                content: Row(children: [
+                  const Icon(Icons.error_outline, color: Colors.white, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Failed to delete patient: $e')),
+                ]),
+                backgroundColor: errorColor,
+                behavior: SnackBarBehavior.floating,
+                duration: const Duration(seconds: 4),
+              ));
+            }
+          }
+        }
+      },
+    );
   }
 }
 

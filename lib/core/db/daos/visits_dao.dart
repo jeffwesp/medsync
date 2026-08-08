@@ -82,9 +82,36 @@ class VisitsDao extends DatabaseAccessor<AppDatabase> with _$VisitsDaoMixin {
             ..orderBy([(v) => OrderingTerm.desc(v.visitDate)]))
           .get();
 
+  /// Stream of all visits for a patient — updates live when visits are added.
+  Stream<List<Visit>> watchVisitsForPatient(String patientId) =>
+      (select(visits)
+            ..where((v) => v.patientId.equals(patientId))
+            ..orderBy([(v) => OrderingTerm.desc(v.visitDate)]))
+          .watch();
+
   /// Return a single visit by UUID, or null if not found.
   Future<Visit?> getVisitById(String id) =>
       (select(visits)..where((v) => v.id.equals(id))).getSingleOrNull();
+
+  /// Stream count of visits whose visitDate falls within today (local time).
+  Stream<int> watchTodayVisitsCount() {
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final tomorrowStart = todayStart.add(const Duration(days: 1));
+    return (select(visits)
+          ..where(
+            (v) =>
+                v.visitDate.isBiggerOrEqualValue(todayStart) &
+                v.visitDate.isSmallerThanValue(tomorrowStart),
+          ))
+        .watch()
+        .map((list) => list.length);
+  }
+
+  /// Insert a visit row directly without adding a sync-queue entry.
+  /// Used only by seed / demo scripts that bulk-insert data.
+  Future<void> insertVisitRaw(VisitsCompanion companion) =>
+      into(visits).insert(companion, mode: InsertMode.insertOrIgnore);
 
   // ---------------------------------------------------------------------------
   // Internal helpers

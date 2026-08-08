@@ -204,6 +204,9 @@ class SyncWorker {
         );
         if (downloadUrl != null) {
           data['storageUrl'] = downloadUrl;
+          // Persist the URL back to local DB so the document detail screen
+          // can show the cloud link immediately after sync.
+          await db.documentsDao.updateStorageUrl(entry.recordId, downloadUrl);
         }
       }
     }

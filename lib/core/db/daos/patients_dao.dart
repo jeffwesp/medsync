@@ -74,6 +74,11 @@ class PatientsDao extends DatabaseAccessor<AppDatabase>
     return result;
   }
 
+  /// Insert a patient row directly without adding a sync-queue entry.
+  /// Used only by seed / demo scripts that bulk-insert data.
+  Future<void> insertPatientRaw(PatientsCompanion companion) =>
+      into(patients).insert(companion, mode: InsertMode.insertOrIgnore);
+
   // ---------------------------------------------------------------------------
   // Reads — basic
   // ---------------------------------------------------------------------------

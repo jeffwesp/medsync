@@ -1,14 +1,18 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:medsync/core/db/app_database.dart';
 import 'package:medsync/core/db/database_provider.dart';
+import 'package:medsync/core/db/seed_demo_data.dart';
+import 'package:medsync/core/db/seed_large_dataset.dart';
 import 'package:medsync/core/sync/sync_provider.dart';
 import 'package:medsync/features/auth/auth_provider.dart';
 import 'package:medsync/shared/widgets/components/connectivity_banner.dart';
 import 'package:medsync/shared/widgets/components/pending_sync_dialog.dart';
+import 'package:medsync/shared/widgets/error_snackbar.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -21,6 +25,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
   Timer? _periodicTimer;
   bool _pendingSyncDialogShown = false;
+  String? _previousSyncError;
 
   @override
   void initState() {
@@ -64,6 +69,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     await PendingSyncDialog.showIfNeeded(context, ref);
   }
 
+  /// Surface sync errors as a snackbar whenever [SyncState.lastError] changes.
+  void _checkSyncError(SyncState syncState) {
+    final err = syncState.lastError;
+    if (err != null && err != _previousSyncError) {
+      _previousSyncError = err;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          AppSnackbar.showError(context, 'Sync failed: $err');
+        }
+      });
+    } else if (err == null) {
+      _previousSyncError = null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
@@ -72,8 +92,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final syncState = ref.watch(syncProvider);
     final isOnline = ref.watch(isOnlineProvider);
 
+    // Surface sync errors.
+    _checkSyncError(syncState);
+
     // Live counts.
     final patientsAsync = ref.watch(_totalPatientsProvider);
+    final todayVisitsAsync = ref.watch(_todayVisitsCountProvider);
+    final highRiskAsync = ref.watch(_highRiskPatientCountProvider);
     final pendingCountAsync = ref.watch(_pendingSyncCountProvider);
     final syncedTodayAsync = ref.watch(_syncedTodayCountProvider);
     final failedCountAsync = ref.watch(_failedCountProvider);
@@ -180,12 +205,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     child: _StatCard(
                       icon: Icons.today_rounded,
                       label: "Today's Visits",
-                      value: '0',
+                      value: todayVisitsAsync.when(
+                        data: (n) => '$n',
+                        loading: () => '—',
+                        error: (_, _) => '?',
+                      ),
                       color: colorScheme.secondaryContainer,
                       iconColor: colorScheme.secondary,
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              // ── High-Risk stat card ────────────────────────────────────────
+              _StatCard(
+                icon: Icons.warning_amber_rounded,
+                label: 'High-Risk Patients',
+                value: highRiskAsync.when(
+                  data: (n) => '$n',
+                  loading: () => '—',
+                  error: (_, _) => '?',
+                ),
+                color: highRiskAsync.maybeWhen(
+                  data: (n) => n > 0
+                      ? colorScheme.errorContainer
+                      : colorScheme.surfaceContainerHighest,
+                  orElse: () => colorScheme.surfaceContainerHighest,
+                ),
+                iconColor: highRiskAsync.maybeWhen(
+                  data: (n) => n > 0 ? colorScheme.error : colorScheme.outline,
+                  orElse: () => colorScheme.outline,
+                ),
+                subtitle:
+                    'BP ≥ 180/120 or sugar ≥ 250 mg/dL (most recent reading)',
               ),
               const SizedBox(height: 12),
 
@@ -323,11 +375,65 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 color: colorScheme.secondary,
                 onTap: () => context.push('/patients'),
               ),
+
+              // ── Debug-only seed buttons ────────────────────────────────────
+              if (kDebugMode) ...[
+                const SizedBox(height: 24),
+                Text(
+                  'Debug Tools',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _DebugSeedButton(
+                  key: const Key('home_load_demo_data_btn'),
+                  icon: '🎭',
+                  label: 'Load Demo Data',
+                  subtitle: '5 demo patients with realistic history',
+                  onTap: (ctx, r) => _loadDemoData(ctx, r),
+                ),
+                const SizedBox(height: 12),
+                _DebugSeedButton(
+                  key: const Key('home_seed_75_btn'),
+                  icon: '🗄',
+                  label: 'Seed 75 Patients',
+                  subtitle: 'Performance-test dataset (75 patients, ~300 visits)',
+                  onTap: (ctx, r) => _seed75Patients(ctx, r),
+                ),
+              ],
+              const SizedBox(height: 24),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _loadDemoData(BuildContext ctx, WidgetRef r) async {
+    final db = r.read(databaseProvider);
+    try {
+      await seedDemoData(db);
+      if (ctx.mounted) {
+        AppSnackbar.showSuccess(ctx, '🎭 Demo data loaded (5 patients)');
+      }
+    } catch (e) {
+      if (ctx.mounted) AppSnackbar.showError(ctx, 'Demo seed failed: $e');
+    }
+  }
+
+  Future<void> _seed75Patients(BuildContext ctx, WidgetRef r) async {
+    final db = r.read(databaseProvider);
+    try {
+      await seedLargeDataset(db);
+      if (ctx.mounted) {
+        AppSnackbar.showSuccess(ctx, '🗄 75 patients seeded');
+      }
+    } catch (e) {
+      if (ctx.mounted) AppSnackbar.showError(ctx, 'Large seed failed: $e');
+    }
   }
 }
 
@@ -338,6 +444,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 final _totalPatientsProvider = StreamProvider<int>((ref) {
   final db = ref.watch(databaseProvider);
   return db.patientsDao.watchAllPatients().map((list) => list.length);
+});
+
+final _todayVisitsCountProvider = StreamProvider<int>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.visitsDao.watchTodayVisitsCount();
+});
+
+final _highRiskPatientCountProvider = StreamProvider<int>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.vitalsDao.watchHighRiskPatientCount();
 });
 
 final _pendingSyncCountProvider = StreamProvider<int>((ref) {
@@ -432,6 +548,7 @@ class _StatCard extends StatelessWidget {
     required this.value,
     required this.color,
     required this.iconColor,
+    this.subtitle,
   });
 
   final IconData icon;
@@ -439,6 +556,7 @@ class _StatCard extends StatelessWidget {
   final String value;
   final Color color;
   final Color iconColor;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -466,6 +584,21 @@ class _StatCard extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              subtitle!,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontSize: 10,
+                    color: Theme.of(context)
+                        .colorScheme
+                        .onSurface
+                        .withValues(alpha: 0.6),
+                  ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
         ],
       ),
     );
@@ -531,6 +664,96 @@ class _ActionTile extends StatelessWidget {
               ),
               Icon(Icons.chevron_right_rounded,
                   color: theme.colorScheme.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Debug seed button
+// ---------------------------------------------------------------------------
+
+class _DebugSeedButton extends ConsumerStatefulWidget {
+  const _DebugSeedButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final String icon;
+  final String label;
+  final String subtitle;
+  final Future<void> Function(BuildContext, WidgetRef) onTap;
+
+  @override
+  ConsumerState<_DebugSeedButton> createState() => _DebugSeedButtonState();
+}
+
+class _DebugSeedButtonState extends ConsumerState<_DebugSeedButton> {
+  bool _loading = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: _loading
+            ? null
+            : () async {
+                setState(() => _loading = true);
+                try {
+                  await widget.onTap(context, ref);
+                } finally {
+                  if (mounted) setState(() => _loading = false);
+                }
+              },
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.tertiaryContainer,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: _loading
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(widget.icon,
+                        style: const TextStyle(fontSize: 22)),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.label,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      widget.subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

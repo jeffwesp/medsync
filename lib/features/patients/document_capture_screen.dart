@@ -15,6 +15,7 @@ import 'dart:convert';
 import 'package:medsync/core/db/app_database.dart';
 import 'package:medsync/core/db/database_provider.dart';
 import 'package:medsync/core/ocr/ocr_field_extractor.dart';
+import 'package:medsync/shared/widgets/error_snackbar.dart';
 
 // ---------------------------------------------------------------------------
 // Document types
@@ -153,13 +154,13 @@ class _DocumentCaptureScreenState extends ConsumerState<DocumentCaptureScreen> {
       final recognised = await recognizer.processImage(inputImage);
       await recognizer.close();
 
-      final raw = recognised.text;
-      final parsed = extractLabFields(raw);
+      final rawText = recognised.text;
+      final parsed = rawText.trim().isEmpty ? null : extractLabFields(rawText);
 
       setState(() {
-        _ocrRawText = raw;
+        _ocrRawText = rawText;
         _parsedFields = parsed;
-        _ocrTextController.text = raw;
+        _ocrTextController.text = rawText;
 
         // Build controllers for each parsed field so the user can edit them.
         _fieldControllers.clear();
@@ -171,14 +172,17 @@ class _DocumentCaptureScreenState extends ConsumerState<DocumentCaptureScreen> {
           }
         }
       });
+
+      // Warn the user if OCR returned no text at all.
+      if (rawText.trim().isEmpty && mounted) {
+        AppSnackbar.showError(
+          context,
+          'No text detected — try better lighting or a clearer angle.',
+        );
+      }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('OCR failed: $e'),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
+        AppSnackbar.showError(context, 'OCR failed: $e');
       }
     } finally {
       if (mounted) setState(() => _isRunningOcr = false);
@@ -189,9 +193,7 @@ class _DocumentCaptureScreenState extends ConsumerState<DocumentCaptureScreen> {
 
   Future<void> _save() async {
     if (_selectedFile == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a file first.')),
-      );
+      AppSnackbar.showError(context, 'Please select a file first.');
       return;
     }
 
@@ -233,22 +235,12 @@ class _DocumentCaptureScreenState extends ConsumerState<DocumentCaptureScreen> {
       );
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Document saved successfully'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        AppSnackbar.showSuccess(context, 'Document saved successfully');
         context.pop();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error saving document: $e'),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
+        AppSnackbar.showError(context, 'Error saving document: $e');
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);

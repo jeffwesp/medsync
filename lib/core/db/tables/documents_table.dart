@@ -26,6 +26,10 @@ class Documents extends Table {
   /// Do NOT store binary data in the DB row — only the path.
   TextColumn get localFilePath => text()();
 
+  /// Firebase Storage download URL — populated after the sync worker uploads
+  /// the local file. Null until the document has been synced online.
+  TextColumn get storageUrl => text().nullable()();
+
   /// Raw text extracted by on-device OCR (nullable — not set for PDFs or
   /// when OCR has not been run yet).
   TextColumn get ocrRawText => text().nullable()();

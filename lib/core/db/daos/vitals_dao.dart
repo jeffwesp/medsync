@@ -44,6 +44,14 @@ class VitalsDao extends DatabaseAccessor<AppDatabase> with _$VitalsDaoMixin {
             ..orderBy([(v) => OrderingTerm.desc(v.recordedAt)]))
           .get();
 
+  /// Stream of all vitals for a patient — updates live when new readings are
+  /// recorded. Sorted descending so the newest appears at the top of a list.
+  Stream<List<Vital>> watchVitalsForPatient(String patientId) =>
+      (select(vitals)
+            ..where((v) => v.patientId.equals(patientId))
+            ..orderBy([(v) => OrderingTerm.desc(v.recordedAt)]))
+          .watch();
+
   /// Return vitals for a patient filtered to only rows where a specific
   /// field is non-null — used by the chart view. [fieldName] is matched
   /// against a known set of vital column names. Rows are sorted ascending
@@ -75,6 +83,68 @@ class VitalsDao extends DatabaseAccessor<AppDatabase> with _$VitalsDaoMixin {
 
     return query.get();
   }
+
+  /// Stream variant of [getVitalsForPatientByType] — used by the chart provider
+  /// so charts update automatically when a new vitals reading is recorded.
+  Stream<List<Vital>> watchVitalsForPatientByType(
+    String patientId,
+    String fieldName,
+  ) {
+    final query = select(vitals)
+      ..where((v) => v.patientId.equals(patientId))
+      ..orderBy([(v) => OrderingTerm.asc(v.recordedAt)]);
+
+    switch (fieldName) {
+      case 'bloodPressure':
+        query.where(
+          (v) =>
+              v.bloodPressureSystolic.isNotNull() |
+              v.bloodPressureDiastolic.isNotNull(),
+        );
+      case 'bloodSugar':
+        query.where((v) => v.bloodSugar.isNotNull());
+      case 'weight':
+        query.where((v) => v.weightKg.isNotNull());
+      default:
+        break;
+    }
+
+    return query.watch();
+  }
+
+  /// Stream of count of distinct patients whose **most-recent** vitals reading
+  /// meets the high-risk threshold:
+  ///   • systolic BP ≥ 180, OR
+  ///   • diastolic BP ≥ 120, OR
+  ///   • blood sugar ≥ 250.
+  ///
+  /// Uses a raw SQL correlated subquery so we only look at the latest row per
+  /// patient (the composite index `idx_vitals_patient_recorded` covers this).
+  Stream<int> watchHighRiskPatientCount() {
+    // We watch the vitals table for any change and recompute the count.
+    return customSelect(
+      '''
+      SELECT COUNT(DISTINCT patient_id) AS cnt
+      FROM vitals v
+      WHERE v.recorded_at = (
+        SELECT MAX(v2.recorded_at)
+        FROM vitals v2
+        WHERE v2.patient_id = v.patient_id
+      )
+      AND (
+        (v.blood_pressure_systolic  IS NOT NULL AND v.blood_pressure_systolic  >= 180) OR
+        (v.blood_pressure_diastolic IS NOT NULL AND v.blood_pressure_diastolic >= 120) OR
+        (v.blood_sugar              IS NOT NULL AND v.blood_sugar              >= 250)
+      )
+      ''',
+      readsFrom: {vitals},
+    ).watchSingle().map((row) => row.read<int>('cnt'));
+  }
+
+  /// Insert a vitals row directly without adding a sync-queue entry.
+  /// Used only by seed / demo scripts that bulk-insert data.
+  Future<void> insertVitalsRaw(VitalsCompanion companion) =>
+      into(vitals).insert(companion, mode: InsertMode.insertOrIgnore);
 
   // ---------------------------------------------------------------------------
   // Internal helpers

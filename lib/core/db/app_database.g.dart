@@ -3419,6 +3419,17 @@ class $DocumentsTable extends Documents
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _storageUrlMeta = const VerificationMeta(
+    'storageUrl',
+  );
+  @override
+  late final GeneratedColumn<String> storageUrl = GeneratedColumn<String>(
+    'storage_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _ocrRawTextMeta = const VerificationMeta(
     'ocrRawText',
   );
@@ -3470,6 +3481,7 @@ class $DocumentsTable extends Documents
     visitId,
     documentType,
     localFilePath,
+    storageUrl,
     ocrRawText,
     ocrExtractedFields,
     capturedAt,
@@ -3527,6 +3539,12 @@ class $DocumentsTable extends Documents
       );
     } else if (isInserting) {
       context.missing(_localFilePathMeta);
+    }
+    if (data.containsKey('storage_url')) {
+      context.handle(
+        _storageUrlMeta,
+        storageUrl.isAcceptableOrUnknown(data['storage_url']!, _storageUrlMeta),
+      );
     }
     if (data.containsKey('ocr_raw_text')) {
       context.handle(
@@ -3591,6 +3609,10 @@ class $DocumentsTable extends Documents
         DriftSqlType.string,
         data['${effectivePrefix}local_file_path'],
       )!,
+      storageUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}storage_url'],
+      ),
       ocrRawText: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}ocr_raw_text'],
@@ -3634,6 +3656,10 @@ class Document extends DataClass implements Insertable<Document> {
   /// Do NOT store binary data in the DB row — only the path.
   final String localFilePath;
 
+  /// Firebase Storage download URL — populated after the sync worker uploads
+  /// the local file. Null until the document has been synced online.
+  final String? storageUrl;
+
   /// Raw text extracted by on-device OCR (nullable — not set for PDFs or
   /// when OCR has not been run yet).
   final String? ocrRawText;
@@ -3653,6 +3679,7 @@ class Document extends DataClass implements Insertable<Document> {
     this.visitId,
     required this.documentType,
     required this.localFilePath,
+    this.storageUrl,
     this.ocrRawText,
     this.ocrExtractedFields,
     required this.capturedAt,
@@ -3668,6 +3695,9 @@ class Document extends DataClass implements Insertable<Document> {
     }
     map['document_type'] = Variable<String>(documentType);
     map['local_file_path'] = Variable<String>(localFilePath);
+    if (!nullToAbsent || storageUrl != null) {
+      map['storage_url'] = Variable<String>(storageUrl);
+    }
     if (!nullToAbsent || ocrRawText != null) {
       map['ocr_raw_text'] = Variable<String>(ocrRawText);
     }
@@ -3688,6 +3718,9 @@ class Document extends DataClass implements Insertable<Document> {
           : Value(visitId),
       documentType: Value(documentType),
       localFilePath: Value(localFilePath),
+      storageUrl: storageUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(storageUrl),
       ocrRawText: ocrRawText == null && nullToAbsent
           ? const Value.absent()
           : Value(ocrRawText),
@@ -3710,6 +3743,7 @@ class Document extends DataClass implements Insertable<Document> {
       visitId: serializer.fromJson<String?>(json['visitId']),
       documentType: serializer.fromJson<String>(json['documentType']),
       localFilePath: serializer.fromJson<String>(json['localFilePath']),
+      storageUrl: serializer.fromJson<String?>(json['storageUrl']),
       ocrRawText: serializer.fromJson<String?>(json['ocrRawText']),
       ocrExtractedFields: serializer.fromJson<String?>(
         json['ocrExtractedFields'],
@@ -3727,6 +3761,7 @@ class Document extends DataClass implements Insertable<Document> {
       'visitId': serializer.toJson<String?>(visitId),
       'documentType': serializer.toJson<String>(documentType),
       'localFilePath': serializer.toJson<String>(localFilePath),
+      'storageUrl': serializer.toJson<String?>(storageUrl),
       'ocrRawText': serializer.toJson<String?>(ocrRawText),
       'ocrExtractedFields': serializer.toJson<String?>(ocrExtractedFields),
       'capturedAt': serializer.toJson<DateTime>(capturedAt),
@@ -3740,6 +3775,7 @@ class Document extends DataClass implements Insertable<Document> {
     Value<String?> visitId = const Value.absent(),
     String? documentType,
     String? localFilePath,
+    Value<String?> storageUrl = const Value.absent(),
     Value<String?> ocrRawText = const Value.absent(),
     Value<String?> ocrExtractedFields = const Value.absent(),
     DateTime? capturedAt,
@@ -3750,6 +3786,7 @@ class Document extends DataClass implements Insertable<Document> {
     visitId: visitId.present ? visitId.value : this.visitId,
     documentType: documentType ?? this.documentType,
     localFilePath: localFilePath ?? this.localFilePath,
+    storageUrl: storageUrl.present ? storageUrl.value : this.storageUrl,
     ocrRawText: ocrRawText.present ? ocrRawText.value : this.ocrRawText,
     ocrExtractedFields: ocrExtractedFields.present
         ? ocrExtractedFields.value
@@ -3768,6 +3805,9 @@ class Document extends DataClass implements Insertable<Document> {
       localFilePath: data.localFilePath.present
           ? data.localFilePath.value
           : this.localFilePath,
+      storageUrl: data.storageUrl.present
+          ? data.storageUrl.value
+          : this.storageUrl,
       ocrRawText: data.ocrRawText.present
           ? data.ocrRawText.value
           : this.ocrRawText,
@@ -3789,6 +3829,7 @@ class Document extends DataClass implements Insertable<Document> {
           ..write('visitId: $visitId, ')
           ..write('documentType: $documentType, ')
           ..write('localFilePath: $localFilePath, ')
+          ..write('storageUrl: $storageUrl, ')
           ..write('ocrRawText: $ocrRawText, ')
           ..write('ocrExtractedFields: $ocrExtractedFields, ')
           ..write('capturedAt: $capturedAt, ')
@@ -3804,6 +3845,7 @@ class Document extends DataClass implements Insertable<Document> {
     visitId,
     documentType,
     localFilePath,
+    storageUrl,
     ocrRawText,
     ocrExtractedFields,
     capturedAt,
@@ -3818,6 +3860,7 @@ class Document extends DataClass implements Insertable<Document> {
           other.visitId == this.visitId &&
           other.documentType == this.documentType &&
           other.localFilePath == this.localFilePath &&
+          other.storageUrl == this.storageUrl &&
           other.ocrRawText == this.ocrRawText &&
           other.ocrExtractedFields == this.ocrExtractedFields &&
           other.capturedAt == this.capturedAt &&
@@ -3830,6 +3873,7 @@ class DocumentsCompanion extends UpdateCompanion<Document> {
   final Value<String?> visitId;
   final Value<String> documentType;
   final Value<String> localFilePath;
+  final Value<String?> storageUrl;
   final Value<String?> ocrRawText;
   final Value<String?> ocrExtractedFields;
   final Value<DateTime> capturedAt;
@@ -3841,6 +3885,7 @@ class DocumentsCompanion extends UpdateCompanion<Document> {
     this.visitId = const Value.absent(),
     this.documentType = const Value.absent(),
     this.localFilePath = const Value.absent(),
+    this.storageUrl = const Value.absent(),
     this.ocrRawText = const Value.absent(),
     this.ocrExtractedFields = const Value.absent(),
     this.capturedAt = const Value.absent(),
@@ -3853,6 +3898,7 @@ class DocumentsCompanion extends UpdateCompanion<Document> {
     this.visitId = const Value.absent(),
     required String documentType,
     required String localFilePath,
+    this.storageUrl = const Value.absent(),
     this.ocrRawText = const Value.absent(),
     this.ocrExtractedFields = const Value.absent(),
     required DateTime capturedAt,
@@ -3870,6 +3916,7 @@ class DocumentsCompanion extends UpdateCompanion<Document> {
     Expression<String>? visitId,
     Expression<String>? documentType,
     Expression<String>? localFilePath,
+    Expression<String>? storageUrl,
     Expression<String>? ocrRawText,
     Expression<String>? ocrExtractedFields,
     Expression<DateTime>? capturedAt,
@@ -3882,6 +3929,7 @@ class DocumentsCompanion extends UpdateCompanion<Document> {
       if (visitId != null) 'visit_id': visitId,
       if (documentType != null) 'document_type': documentType,
       if (localFilePath != null) 'local_file_path': localFilePath,
+      if (storageUrl != null) 'storage_url': storageUrl,
       if (ocrRawText != null) 'ocr_raw_text': ocrRawText,
       if (ocrExtractedFields != null)
         'ocr_extracted_fields': ocrExtractedFields,
@@ -3897,6 +3945,7 @@ class DocumentsCompanion extends UpdateCompanion<Document> {
     Value<String?>? visitId,
     Value<String>? documentType,
     Value<String>? localFilePath,
+    Value<String?>? storageUrl,
     Value<String?>? ocrRawText,
     Value<String?>? ocrExtractedFields,
     Value<DateTime>? capturedAt,
@@ -3909,6 +3958,7 @@ class DocumentsCompanion extends UpdateCompanion<Document> {
       visitId: visitId ?? this.visitId,
       documentType: documentType ?? this.documentType,
       localFilePath: localFilePath ?? this.localFilePath,
+      storageUrl: storageUrl ?? this.storageUrl,
       ocrRawText: ocrRawText ?? this.ocrRawText,
       ocrExtractedFields: ocrExtractedFields ?? this.ocrExtractedFields,
       capturedAt: capturedAt ?? this.capturedAt,
@@ -3934,6 +3984,9 @@ class DocumentsCompanion extends UpdateCompanion<Document> {
     }
     if (localFilePath.present) {
       map['local_file_path'] = Variable<String>(localFilePath.value);
+    }
+    if (storageUrl.present) {
+      map['storage_url'] = Variable<String>(storageUrl.value);
     }
     if (ocrRawText.present) {
       map['ocr_raw_text'] = Variable<String>(ocrRawText.value);
@@ -3961,6 +4014,7 @@ class DocumentsCompanion extends UpdateCompanion<Document> {
           ..write('visitId: $visitId, ')
           ..write('documentType: $documentType, ')
           ..write('localFilePath: $localFilePath, ')
+          ..write('storageUrl: $storageUrl, ')
           ..write('ocrRawText: $ocrRawText, ')
           ..write('ocrExtractedFields: $ocrExtractedFields, ')
           ..write('capturedAt: $capturedAt, ')
@@ -7568,6 +7622,7 @@ typedef $$DocumentsTableCreateCompanionBuilder =
       Value<String?> visitId,
       required String documentType,
       required String localFilePath,
+      Value<String?> storageUrl,
       Value<String?> ocrRawText,
       Value<String?> ocrExtractedFields,
       required DateTime capturedAt,
@@ -7581,6 +7636,7 @@ typedef $$DocumentsTableUpdateCompanionBuilder =
       Value<String?> visitId,
       Value<String> documentType,
       Value<String> localFilePath,
+      Value<String?> storageUrl,
       Value<String?> ocrRawText,
       Value<String?> ocrExtractedFields,
       Value<DateTime> capturedAt,
@@ -7648,6 +7704,11 @@ class $$DocumentsTableFilterComposer
 
   ColumnFilters<String> get localFilePath => $composableBuilder(
     column: $table.localFilePath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get storageUrl => $composableBuilder(
+    column: $table.storageUrl,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7742,6 +7803,11 @@ class $$DocumentsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get storageUrl => $composableBuilder(
+    column: $table.storageUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get ocrRawText => $composableBuilder(
     column: $table.ocrRawText,
     builder: (column) => ColumnOrderings(column),
@@ -7828,6 +7894,11 @@ class $$DocumentsTableAnnotationComposer
 
   GeneratedColumn<String> get localFilePath => $composableBuilder(
     column: $table.localFilePath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get storageUrl => $composableBuilder(
+    column: $table.storageUrl,
     builder: (column) => column,
   );
 
@@ -7929,6 +8000,7 @@ class $$DocumentsTableTableManager
                 Value<String?> visitId = const Value.absent(),
                 Value<String> documentType = const Value.absent(),
                 Value<String> localFilePath = const Value.absent(),
+                Value<String?> storageUrl = const Value.absent(),
                 Value<String?> ocrRawText = const Value.absent(),
                 Value<String?> ocrExtractedFields = const Value.absent(),
                 Value<DateTime> capturedAt = const Value.absent(),
@@ -7940,6 +8012,7 @@ class $$DocumentsTableTableManager
                 visitId: visitId,
                 documentType: documentType,
                 localFilePath: localFilePath,
+                storageUrl: storageUrl,
                 ocrRawText: ocrRawText,
                 ocrExtractedFields: ocrExtractedFields,
                 capturedAt: capturedAt,
@@ -7953,6 +8026,7 @@ class $$DocumentsTableTableManager
                 Value<String?> visitId = const Value.absent(),
                 required String documentType,
                 required String localFilePath,
+                Value<String?> storageUrl = const Value.absent(),
                 Value<String?> ocrRawText = const Value.absent(),
                 Value<String?> ocrExtractedFields = const Value.absent(),
                 required DateTime capturedAt,
@@ -7964,6 +8038,7 @@ class $$DocumentsTableTableManager
                 visitId: visitId,
                 documentType: documentType,
                 localFilePath: localFilePath,
+                storageUrl: storageUrl,
                 ocrRawText: ocrRawText,
                 ocrExtractedFields: ocrExtractedFields,
                 capturedAt: capturedAt,

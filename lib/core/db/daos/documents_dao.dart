@@ -64,9 +64,33 @@ class DocumentsDao extends DatabaseAccessor<AppDatabase>
             ..orderBy([(d) => OrderingTerm.desc(d.capturedAt)]))
           .get();
 
+  /// Stream of documents for a patient — updates live.
+  Stream<List<Document>> watchDocumentsForPatient(String patientId) =>
+      (select(documents)
+            ..where((d) => d.patientId.equals(patientId))
+            ..orderBy([(d) => OrderingTerm.desc(d.capturedAt)]))
+          .watch();
+
   /// Return a single document by UUID, or null if not found.
   Future<Document?> getDocumentById(String id) =>
       (select(documents)..where((d) => d.id.equals(id))).getSingleOrNull();
+
+  // ---------------------------------------------------------------------------
+  // Additional writes
+  // ---------------------------------------------------------------------------
+
+  /// Persist the Firebase Storage download URL back into the local document
+  /// row after the sync worker uploads the file. Does not enqueue a new sync
+  /// entry — this is a local-only annotation.
+  Future<void> updateStorageUrl(String documentId, String storageUrl) =>
+      (update(documents)..where((d) => d.id.equals(documentId))).write(
+        DocumentsCompanion(storageUrl: Value(storageUrl)),
+      );
+
+  /// Insert a document row directly without adding a sync-queue entry.
+  /// Used only by seed / demo scripts that bulk-insert data.
+  Future<void> insertDocumentRaw(DocumentsCompanion companion) =>
+      into(documents).insert(companion, mode: InsertMode.insertOrIgnore);
 
   // ---------------------------------------------------------------------------
   // Internal helpers
