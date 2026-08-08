@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:medsync/core/db/app_database.dart';
 import 'package:medsync/core/db/database_provider.dart';
+import 'package:medsync/core/search/smart_search_parser.dart';
 
 // ---------------------------------------------------------------------------
 // Providers
@@ -20,18 +21,30 @@ class _SearchQueryNotifier extends Notifier<String> {
   void set(String query) => state = query;
 }
 
-/// Reactive stream of patients — automatically emits on every DB insert/update.
-/// When query is empty, streams all patients; otherwise streams search results.
-/// Backed by Drift's `.watch()` so the UI updates instantly after registration.
+/// Reactive patient list — dispatches to the correct DAO based on the
+/// parsed [SearchIntent], or falls back to plain name/phone search.
+/// Uses [StreamProvider] so the list updates in real time when patients
+/// are inserted or deleted without any manual refresh.
 final _filteredPatientsProvider =
     StreamProvider.autoDispose.family<List<Patient>, String>((ref, query) {
   final db = ref.watch(databaseProvider);
+  final intent = SmartSearchParser.parse(query.trim());
 
-  if (query.trim().isEmpty) {
-    return db.patientsDao.watchAllPatients();
-  }
-  // Queries indexed name + phone columns — not a full table scan.
-  return db.patientsDao.watchSearchByNameOrPhone(query.trim());
+  return switch (intent) {
+    PlainSearchIntent(query: final q) when q.isEmpty =>
+      db.patientsDao.watchAllPatients(),
+    PlainSearchIntent(query: final q) =>
+      db.patientsDao.watchSearchByNameOrPhone(q),
+    // Complex AI-driven queries don't have stream variants — wrap as one-shot
+    // stream so the type stays consistent. These refresh whenever the query
+    // string changes (e.g. user re-types), which is sufficient.
+    ConditionSearchIntent(condition: final c) =>
+      Stream.fromFuture(db.patientsDao.searchByCondition(c)),
+    DiabeticWithBpIntent(threshold: final t) =>
+      Stream.fromFuture(db.patientsDao.searchDiabeticWithBpAbove(t)),
+    HypertensiveIntent() =>
+      Stream.fromFuture(db.patientsDao.searchHypertensive()),
+  };
 });
 
 // ---------------------------------------------------------------------------
@@ -42,7 +55,8 @@ class PatientsListScreen extends ConsumerStatefulWidget {
   const PatientsListScreen({super.key});
 
   @override
-  ConsumerState<PatientsListScreen> createState() => _PatientsListScreenState();
+  ConsumerState<PatientsListScreen> createState() =>
+      _PatientsListScreenState();
 }
 
 class _PatientsListScreenState extends ConsumerState<PatientsListScreen> {
@@ -51,7 +65,6 @@ class _PatientsListScreenState extends ConsumerState<PatientsListScreen> {
   @override
   void dispose() {
     _searchCtrl.dispose();
-    // Clear search query when leaving the screen so it doesn't persist.
     super.dispose();
   }
 
@@ -61,44 +74,80 @@ class _PatientsListScreenState extends ConsumerState<PatientsListScreen> {
     final patientsAsync = ref.watch(_filteredPatientsProvider(searchQuery));
     final theme = Theme.of(context);
 
+    final intent = SmartSearchParser.parse(searchQuery.trim());
+    final filterLabel = SmartSearchParser.activeFilterLabel(intent);
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Patients'),
         centerTitle: false,
-        // Explicit back button since GoRouter.go() clears the nav stack.
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           tooltip: 'Back to Home',
           onPressed: () => context.go('/home'),
         ),
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(64),
+          preferredSize: Size.fromHeight(filterLabel != null ? 112 : 64),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: TextField(
-              key: const Key('patient_search_field'),
-              controller: _searchCtrl,
-              decoration: InputDecoration(
-                hintText: 'Search by name or phone…',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _searchCtrl.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          ref.read(_searchQueryProvider.notifier).set('');
-                        },
-                      )
-                    : null,
-                filled: true,
-                fillColor: theme.colorScheme.surfaceContainerHighest,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  key: const Key('patient_search_field'),
+                  controller: _searchCtrl,
+                  decoration: InputDecoration(
+                    hintText:
+                        'Search by name, phone, or "diabetic patients"…',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _searchCtrl.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              ref
+                                  .read(_searchQueryProvider.notifier)
+                                  .set('');
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: theme.colorScheme.surfaceContainerHighest,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 12),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  onChanged: (v) =>
+                      ref.read(_searchQueryProvider.notifier).set(v),
                 ),
-              ),
-              onChanged: (v) => ref.read(_searchQueryProvider.notifier).set(v),
+                // ── Active smart-filter chip ─────────────────────────────
+                if (filterLabel != null) ...[
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Chip(
+                      avatar: Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 16,
+                        color: theme.colorScheme.primary,
+                      ),
+                      label: Text(
+                        filterLabel,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      backgroundColor: theme.colorScheme.primaryContainer,
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),
@@ -121,7 +170,8 @@ class _PatientsListScreenState extends ConsumerState<PatientsListScreen> {
                   Icon(
                     Icons.people_outline,
                     size: 64,
-                    color: theme.colorScheme.onSurfaceVariant.withAlpha(100),
+                    color:
+                        theme.colorScheme.onSurfaceVariant.withAlpha(100),
                   ),
                   const SizedBox(height: 12),
                   Text(

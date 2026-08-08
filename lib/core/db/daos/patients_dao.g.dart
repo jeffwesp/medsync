@@ -6,6 +6,9 @@ part of 'patients_dao.dart';
 mixin _$PatientsDaoMixin on DatabaseAccessor<AppDatabase> {
   $PatientsTable get patients => attachedDatabase.patients;
   $SyncQueueTable get syncQueue => attachedDatabase.syncQueue;
+  $UsersTable get users => attachedDatabase.users;
+  $VisitsTable get visits => attachedDatabase.visits;
+  $VitalsTable get vitals => attachedDatabase.vitals;
   PatientsDaoManager get managers => PatientsDaoManager(this);
 }
 
@@ -16,4 +19,10 @@ class PatientsDaoManager {
       $$PatientsTableTableManager(_db.attachedDatabase, _db.patients);
   $$SyncQueueTableTableManager get syncQueue =>
       $$SyncQueueTableTableManager(_db.attachedDatabase, _db.syncQueue);
+  $$UsersTableTableManager get users =>
+      $$UsersTableTableManager(_db.attachedDatabase, _db.users);
+  $$VisitsTableTableManager get visits =>
+      $$VisitsTableTableManager(_db.attachedDatabase, _db.visits);
+  $$VitalsTableTableManager get vitals =>
+      $$VitalsTableTableManager(_db.attachedDatabase, _db.vitals);
 }

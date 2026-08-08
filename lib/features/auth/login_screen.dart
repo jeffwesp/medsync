@@ -12,13 +12,13 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _usernameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   bool _obscurePassword = true;
 
   @override
   void dispose() {
-    _usernameCtrl.dispose();
+    _emailCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
   }
@@ -28,7 +28,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     final success = await ref
         .read(authProvider.notifier)
-        .login(_usernameCtrl.text, _passwordCtrl.text);
+        .login(_emailCtrl.text, _passwordCtrl.text);
 
     if (success && mounted) {
       context.go('/home');
@@ -77,23 +77,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: 48),
 
-                  // ── Username ─────────────────────────────────────────────
+                  // ── Email ─────────────────────────────────────────────────
                   TextFormField(
-                    key: const Key('login_username_field'),
-                    controller: _usernameCtrl,
-                    autofillHints: const [AutofillHints.username],
+                    key: const Key('login_email_field'),
+                    controller: _emailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
                     decoration: const InputDecoration(
-                      labelText: 'Username',
-                      prefixIcon: Icon(Icons.person_outline),
+                      labelText: 'Email',
+                      prefixIcon: Icon(Icons.email_outlined),
                       border: OutlineInputBorder(),
                     ),
                     textInputAction: TextInputAction.next,
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Enter your username' : null,
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) {
+                        return 'Enter your email';
+                      }
+                      if (!v.contains('@')) {
+                        return 'Enter a valid email address';
+                      }
+                      return null;
+                    },
                   ),
                   const SizedBox(height: 16),
 
-                  // ── Password ─────────────────────────────────────────────
+                  // ── Password ──────────────────────────────────────────────
                   TextFormField(
                     key: const Key('login_password_field'),
                     controller: _passwordCtrl,
@@ -120,7 +128,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // ── Inline error ─────────────────────────────────────────
+                  // ── Inline error ──────────────────────────────────────────
                   if (authState.error != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
@@ -141,7 +149,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ),
 
-                  // ── Login button ─────────────────────────────────────────
+                  // ── Login button ──────────────────────────────────────────
                   FilledButton(
                     key: const Key('login_button'),
                     onPressed: authState.isLoading ? null : _submit,
@@ -165,7 +173,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                   const SizedBox(height: 24),
                   Text(
-                    'Works fully offline — no internet required.',
+                    'Works offline — syncs to cloud when connected.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,

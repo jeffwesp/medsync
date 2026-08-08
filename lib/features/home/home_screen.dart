@@ -1,22 +1,83 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:medsync/core/db/app_database.dart';
 import 'package:medsync/core/db/database_provider.dart';
+import 'package:medsync/core/sync/sync_provider.dart';
 import 'package:medsync/features/auth/auth_provider.dart';
+import 'package:medsync/shared/widgets/components/connectivity_banner.dart';
+import 'package:medsync/shared/widgets/components/pending_sync_dialog.dart';
 
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen>
+    with WidgetsBindingObserver {
+  Timer? _periodicTimer;
+  bool _pendingSyncDialogShown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Start the 2-minute periodic sync timer.
+    _periodicTimer = Timer.periodic(
+      const Duration(minutes: 2),
+      (_) => _triggerSync(),
+    );
+    // Show the pending-sync dialog after the first frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeShowPendingSyncDialog();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _periodicTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
+    if (lifecycleState == AppLifecycleState.resumed) {
+      _triggerSync();
+      _pendingSyncDialogShown = false; // allow dialog on next resume
+      _maybeShowPendingSyncDialog();
+    }
+  }
+
+  Future<void> _triggerSync() async {
+    await ref.read(syncProvider.notifier).sync();
+  }
+
+  Future<void> _maybeShowPendingSyncDialog() async {
+    if (_pendingSyncDialogShown) return;
+    if (!mounted) return;
+    _pendingSyncDialogShown = true;
+    await PendingSyncDialog.showIfNeeded(context, ref);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final syncState = ref.watch(syncProvider);
+    final isOnline = ref.watch(isOnlineProvider);
 
-    // Live total patient count.
+    // Live counts.
     final patientsAsync = ref.watch(_totalPatientsProvider);
-    // Live pending sync count.
-    final pendingSyncAsync = ref.watch(_pendingSyncCountProvider);
+    final pendingCountAsync = ref.watch(_pendingSyncCountProvider);
+    final syncedTodayAsync = ref.watch(_syncedTodayCountProvider);
+    final failedCountAsync = ref.watch(_failedCountProvider);
+    final permanentlyFailedAsync = ref.watch(_permanentlyFailedProvider);
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -26,7 +87,7 @@ class HomeScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // ── Header ────────────────────────────────────────────────────
+              // ── Header ─────────────────────────────────────────────────────
               Row(
                 children: [
                   CircleAvatar(
@@ -54,6 +115,25 @@ class HomeScreen extends ConsumerWidget {
                       ],
                     ),
                   ),
+                  // ── Online / Offline status chip ──
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 400),
+                    child: isOnline
+                        ? _StatusChip(
+                            key: const ValueKey('online'),
+                            label: 'Online',
+                            color: const Color(0xFF2E7D32),
+                            background: const Color(0xFFE8F5E9),
+                            icon: Icons.wifi_rounded,
+                          )
+                        : _StatusChip(
+                            key: const ValueKey('offline'),
+                            label: 'Offline',
+                            color: const Color(0xFFE65100),
+                            background: const Color(0xFFFFF3CD),
+                            icon: Icons.wifi_off_rounded,
+                          ),
+                  ),
                   IconButton(
                     tooltip: 'Log out',
                     icon: const Icon(Icons.logout_rounded),
@@ -64,9 +144,13 @@ class HomeScreen extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 8),
 
-              // ── Stat cards ────────────────────────────────────────────────
+              // ── Connectivity banner ────────────────────────────────────────
+              const ConnectivityBanner(),
+              const SizedBox(height: 20),
+
+              // ── Overview stat cards ────────────────────────────────────────
               Text(
                 'Overview',
                 style: theme.textTheme.titleSmall?.copyWith(
@@ -85,7 +169,7 @@ class HomeScreen extends ConsumerWidget {
                       value: patientsAsync.when(
                         data: (n) => '$n',
                         loading: () => '—',
-                        error: (err, st) => '?',
+                        error: (_, _) => '?',
                       ),
                       color: colorScheme.primaryContainer,
                       iconColor: colorScheme.primary,
@@ -101,25 +185,118 @@ class HomeScreen extends ConsumerWidget {
                       iconColor: colorScheme.secondary,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // ── Sync stat cards ────────────────────────────────────────────
+              Row(
+                children: [
                   Expanded(
                     child: _StatCard(
                       icon: Icons.cloud_off_rounded,
-                      label: 'Pending Sync',
-                      value: pendingSyncAsync.when(
+                      label: 'Pending',
+                      value: pendingCountAsync.when(
                         data: (n) => '$n',
                         loading: () => '—',
-                        error: (e, st) => '?',
+                        error: (_, _) => '?',
                       ),
                       color: colorScheme.tertiaryContainer,
                       iconColor: colorScheme.tertiary,
                     ),
                   ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _StatCard(
+                      icon: Icons.cloud_done_rounded,
+                      label: 'Synced Today',
+                      value: syncedTodayAsync.when(
+                        data: (n) => '$n',
+                        loading: () => '—',
+                        error: (_, _) => '?',
+                      ),
+                      color: colorScheme.secondaryContainer,
+                      iconColor: colorScheme.secondary,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _StatCard(
+                      icon: Icons.error_outline_rounded,
+                      label: 'Failed',
+                      value: failedCountAsync.when(
+                        data: (n) => '$n',
+                        loading: () => '—',
+                        error: (_, _) => '?',
+                      ),
+                      color: failedCountAsync.maybeWhen(
+                        data: (n) => n > 0
+                            ? colorScheme.errorContainer
+                            : colorScheme.surfaceContainerHighest,
+                        orElse: () => colorScheme.surfaceContainerHighest,
+                      ),
+                      iconColor: failedCountAsync.maybeWhen(
+                        data: (n) =>
+                            n > 0 ? colorScheme.error : colorScheme.outline,
+                        orElse: () => colorScheme.outline,
+                      ),
+                    ),
+                  ),
                 ],
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 12),
 
-              // ── Actions ───────────────────────────────────────────────────
+              // ── Last synced + Sync Now ─────────────────────────────────────
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      syncState.isSyncing
+                          ? 'Syncing…'
+                          : !isOnline
+                              ? 'Offline — changes saved locally'
+                              : syncAgoLabel(syncState.lastSyncedAt),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  Tooltip(
+                    message: !isOnline ? 'You are offline' : 'Sync pending data',
+                    child: FilledButton.tonalIcon(
+                      key: const Key('home_sync_now_btn'),
+                      onPressed:
+                          (syncState.isSyncing || !isOnline) ? null : _triggerSync,
+                      icon: syncState.isSyncing
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              isOnline
+                                  ? Icons.sync_rounded
+                                  : Icons.cloud_off_rounded,
+                              size: 18,
+                            ),
+                      label: Text(isOnline ? 'Sync Now' : 'Offline'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+
+              // ── Sync Issues list ───────────────────────────────────────────
+              permanentlyFailedAsync.when(
+                data: (failed) {
+                  if (failed.isEmpty) return const SizedBox.shrink();
+                  return _SyncIssuesSection(entries: failed);
+                },
+                loading: () => const SizedBox.shrink(),
+                error: (_, _) => const SizedBox.shrink(),
+              ),
+
+              // ── Actions ────────────────────────────────────────────────────
               Text(
                 'Actions',
                 style: theme.textTheme.titleSmall?.copyWith(
@@ -155,23 +332,94 @@ class HomeScreen extends ConsumerWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Total patients async provider
+// Providers
 // ---------------------------------------------------------------------------
 
-final _totalPatientsProvider = FutureProvider<int>((ref) async {
+final _totalPatientsProvider = StreamProvider<int>((ref) {
   final db = ref.watch(databaseProvider);
-  final patients = await db.patientsDao.getAllPatients();
-  return patients.length;
+  return db.patientsDao.watchAllPatients().map((list) => list.length);
 });
-
-// ---------------------------------------------------------------------------
-// Pending sync count stream provider
-// ---------------------------------------------------------------------------
 
 final _pendingSyncCountProvider = StreamProvider<int>((ref) {
   final db = ref.watch(databaseProvider);
   return db.syncQueueDao.watchPendingCount();
 });
+
+final _syncedTodayCountProvider = StreamProvider<int>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.syncQueueDao.watchSyncedTodayCount();
+});
+
+final _failedCountProvider = StreamProvider<int>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.syncQueueDao.watchFailedEntries().map((list) => list.length);
+});
+
+final _permanentlyFailedProvider =
+    StreamProvider<List<SyncQueueData>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.syncQueueDao.watchPermanentlyFailedEntries();
+});
+
+// ---------------------------------------------------------------------------
+// Sync Issues Section
+// ---------------------------------------------------------------------------
+
+class _SyncIssuesSection extends StatelessWidget {
+  const _SyncIssuesSection({required this.entries});
+
+  final List<SyncQueueData> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.warning_amber_rounded,
+                size: 18, color: colorScheme.error),
+            const SizedBox(width: 6),
+            Text(
+              'Sync Issues (${entries.length})',
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: colorScheme.error,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ...entries.map(
+          (e) => Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            color: colorScheme.errorContainer,
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.sync_problem_rounded,
+                  color: colorScheme.error, size: 20),
+              title: Text(
+                '${e.targetTable} — ${e.operation}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              subtitle: Text(
+                'Record: ${e.recordId.substring(0, 8)}…  '
+                'Retries: ${e.retryCount}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Reusable widgets
@@ -286,6 +534,53 @@ class _ActionTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Status chip (online / offline indicator in header)
+// ---------------------------------------------------------------------------
+
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({
+    super.key,
+    required this.label,
+    required this.color,
+    required this.background,
+    required this.icon,
+  });
+
+  final String label;
+  final Color color;
+  final Color background;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.35), width: 1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: color, size: 13),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ],
       ),
     );
   }

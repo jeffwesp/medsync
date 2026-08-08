@@ -1,11 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart' as fb_auth;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:medsync/core/db/app_database.dart';
 import 'package:medsync/core/db/database_provider.dart';
-
-const _kUserIdKey = 'logged_in_user_id';
-const _storage = FlutterSecureStorage();
+import 'package:medsync/core/db/tables/users_table.dart';
+import 'package:medsync/core/sync/sync_worker.dart';
 
 // ---------------------------------------------------------------------------
 // State
@@ -48,76 +47,106 @@ class AuthState {
 }
 
 // ---------------------------------------------------------------------------
-// Notifier  (Riverpod v3: extends Notifier)
+// Notifier
 // ---------------------------------------------------------------------------
 
 class AuthNotifier extends Notifier<AuthState> {
   @override
   AuthState build() {
-    // Kick off session restore asynchronously — does NOT block the UI.
     Future.microtask(_restoreSession);
     return const AuthState(isInitialized: false);
   }
 
   AppDatabase get _db => ref.read(databaseProvider);
+  fb_auth.FirebaseAuth get _firebaseAuth => fb_auth.FirebaseAuth.instance;
 
   // ── Session restore ────────────────────────────────────────────────────────
 
-  /// On cold start, check secure storage for a persisted user ID.
-  /// If found and the user record still exists in the DB, restore the session.
+  /// On cold start, check if Firebase has a cached current user (persists
+  /// between app launches without a network call).  If found, upsert the
+  /// local Users row and restore the session.
   Future<void> _restoreSession() async {
     try {
-      final userId = await _storage.read(key: _kUserIdKey);
-      if (userId != null) {
-        final user = await _db.usersDao.getUserById(userId);
-        if (user != null) {
-          state = AuthState(user: user, isInitialized: true);
-          return;
-        }
-        // Stale ID in storage — clear it.
-        await _storage.delete(key: _kUserIdKey);
+      final fbUser = _firebaseAuth.currentUser;
+      if (fbUser != null) {
+        final localUser = await _upsertLocalUser(fbUser);
+        state = AuthState(user: localUser, isInitialized: true);
+        // Restore any remote data that may be missing from local DB.
+        _triggerRestore();
+        return;
       }
-    } catch (_) {
-      // If secure storage is unavailable (e.g. first run on some devices),
-      // just proceed as unauthenticated.
+    } catch (e) {
+      debugPrint('[Auth] session restore error: $e');
     }
     state = const AuthState(isInitialized: true);
   }
 
-  // ── Login / logout ─────────────────────────────────────────────────────────
+  /// Runs [SyncWorker.restoreFromFirestore] in the background.
+  /// The local SQLite stream providers will automatically reflect the
+  /// newly-inserted rows — no manual refresh needed.
+  void _triggerRestore() {
+    final db = _db;
+    final worker = SyncWorker(db: db);
+    worker.restoreFromFirestore().then((count) {
+      debugPrint('[Auth] Restored $count patient(s) from Firestore.');
+    }).catchError((e) {
+      debugPrint('[Auth] restoreFromFirestore error: $e');
+    });
+  }
 
-  /// Attempt login. Hashes [password] locally and compares against stored hash.
-  /// Persists the user ID to secure storage on success.
-  Future<bool> login(String username, String password) async {
+  // ── Login ──────────────────────────────────────────────────────────────────
+
+  /// Sign in with Firebase email + password.
+  ///
+  /// Offline behaviour: if there is no network, FirebaseAuth throws a network
+  /// exception but [FirebaseAuth.currentUser] is still non-null if the user
+  /// has previously signed in.  In that case we silently fall back to the
+  /// cached session rather than showing an error.
+  Future<bool> login(String email, String password) async {
     state = state.copyWith(isLoading: true, clearError: true);
 
     try {
-      final user = await _db.usersDao.getUserByUsername(username.trim());
+      // ── Online path ──────────────────────────────────────────────────────
+      final credential = await _firebaseAuth.signInWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
 
-      if (user == null) {
+      final fbUser = credential.user;
+      if (fbUser == null) {
         state = state.copyWith(
           isLoading: false,
-          error: 'Invalid username or password.',
+          error: 'Sign-in failed. Please try again.',
           isInitialized: true,
         );
         return false;
       }
 
-      final hash = AppDatabase.hashPassword(password);
-      if (hash != user.passwordHash) {
-        state = state.copyWith(
-          isLoading: false,
-          error: 'Invalid username or password.',
-          isInitialized: true,
-        );
-        return false;
-      }
-
-      // Persist session across app restarts.
-      await _storage.write(key: _kUserIdKey, value: user.id);
-
-      state = AuthState(user: user, isInitialized: true);
+      final localUser = await _upsertLocalUser(fbUser);
+      state = AuthState(user: localUser, isInitialized: true);
+      // Pull any cloud data not yet on this device (e.g. after fresh install).
+      _triggerRestore();
       return true;
+    } on fb_auth.FirebaseAuthException catch (e) {
+      // ── Offline / network error fallback ─────────────────────────────────
+      if (_isNetworkError(e.code)) {
+        final cached = _firebaseAuth.currentUser;
+        if (cached != null) {
+          // Try to load the locally cached user row.
+          final localUser = await _db.usersDao.getUserById(cached.uid);
+          if (localUser != null) {
+            state = AuthState(user: localUser, isInitialized: true);
+            return true;
+          }
+        }
+      }
+
+      state = state.copyWith(
+        isLoading: false,
+        error: _friendlyError(e.code),
+        isInitialized: true,
+      );
+      return false;
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
@@ -128,21 +157,62 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  /// Log out the current user and clear the persisted session.
+  /// Log out the current user from Firebase and clear local state.
   Future<void> logout() async {
-    await _storage.delete(key: _kUserIdKey);
+    await _firebaseAuth.signOut();
     state = const AuthState(isInitialized: true);
   }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  /// Upsert a local [Users] row from a Firebase user, preserving the role if
+  /// we already know it.  Falls back to [UserRole.ashaWorker] for new users.
+  Future<User> _upsertLocalUser(fb_auth.User fbUser) async {
+    // Try to read the existing local row first (preserves the role field).
+    final existing = await _db.usersDao.getUserById(fbUser.uid);
+    final role = existing?.role ?? UserRole.ashaWorker.value;
+
+    final companion = UsersCompanion.insert(
+      id: fbUser.uid,
+      name: fbUser.displayName ?? fbUser.email ?? 'User',
+      role: role,
+      username: fbUser.email ?? '',
+      passwordHash: '',
+      createdAt: existing?.createdAt ?? DateTime.now(),
+    );
+
+    await _db.usersDao.upsertUser(companion);
+
+    // Return the freshly-upserted row.
+    return (await _db.usersDao.getUserById(fbUser.uid))!;
+  }
+
+  bool _isNetworkError(String code) =>
+      code == 'network-request-failed' ||
+      code == 'too-many-requests' ||
+      code == 'internal-error';
+
+  String _friendlyError(String code) => switch (code) {
+        'user-not-found' ||
+        'wrong-password' ||
+        'invalid-credential' =>
+          'Invalid email or password.',
+        'user-disabled' => 'This account has been disabled.',
+        'invalid-email' => 'Please enter a valid email address.',
+        'network-request-failed' =>
+          'No internet connection. Please try again.',
+        _ => 'Sign-in failed ($code). Please try again.',
+      };
 }
 
 // ---------------------------------------------------------------------------
 // Providers
 // ---------------------------------------------------------------------------
 
-final authProvider = NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
+final authProvider =
+    NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
 
 /// Convenience provider: the logged-in [User].
-/// Only read this when you know [AuthState.isAuthenticated] is true.
 final currentUserProvider = Provider<User>((ref) {
   final authState = ref.watch(authProvider);
   if (authState.user == null) throw StateError('No user logged in');

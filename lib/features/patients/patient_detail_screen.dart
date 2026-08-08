@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:medsync/core/ai/patient_summary.dart';
 import 'package:medsync/core/db/app_database.dart';
 import 'package:medsync/core/db/database_provider.dart';
 import 'package:medsync/core/db/seed_test_data.dart';
@@ -73,6 +74,59 @@ class PatientDetailScreen extends ConsumerWidget {
                         .push('/patients/new', extra: p)
                         .then((_) =>
                             ref.invalidate(_patientDetailProvider(patientId))),
+                  ),
+          ) ??
+              const SizedBox.shrink(),
+          patientAsync.whenOrNull(
+            data: (p) => p == null
+                ? null
+                : IconButton(
+                    key: const Key('patient_delete_btn'),
+                    tooltip: 'Delete patient',
+                    icon: Icon(Icons.delete_outline,
+                        color: Theme.of(context).colorScheme.error),
+                    onPressed: () async {
+                      final confirm = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Delete Patient?'),
+                          content: Text(
+                            'This will permanently delete "${p.name}" and all '
+                            'associated data. This action cannot be undone.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Cancel'),
+                            ),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor:
+                                    Theme.of(ctx).colorScheme.error,
+                                foregroundColor:
+                                    Theme.of(ctx).colorScheme.onError,
+                              ),
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('Delete'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirm == true && context.mounted) {
+                        final db = ref.read(databaseProvider);
+                        await db.patientsDao.deletePatient(p.id);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                  '${p.name} has been deleted.'),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                          context.go('/patients');
+                        }
+                      }
+                    },
                   ),
           ) ??
               const SizedBox.shrink(),
@@ -272,6 +326,10 @@ class _PatientProfile extends StatelessWidget {
 
         // ── Reports & Documents ──────────────────────────────────────────────
         _DocumentsSection(patientId: patient.id),
+        const SizedBox(height: 16),
+
+        // ── AI Assistant ────────────────────────────────────────────────────
+        _AiAssistantSection(patientId: patient.id),
         const SizedBox(height: 32),
       ],
     );
@@ -1378,6 +1436,256 @@ class _DocumentTile extends StatelessWidget {
             ?.copyWith(color: cs.onSurfaceVariant),
       ),
       trailing: const Icon(Icons.chevron_right_rounded),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// AI Assistant Section  (Prompt 8)
+// ---------------------------------------------------------------------------
+
+/// Four quick-prompt buttons that run local Drift queries and display the
+/// result in a text card.  All outputs are rule-based — no LLM, no network.
+class _AiAssistantSection extends ConsumerStatefulWidget {
+  const _AiAssistantSection({required this.patientId});
+  final String patientId;
+
+  @override
+  ConsumerState<_AiAssistantSection> createState() =>
+      _AiAssistantSectionState();
+}
+
+class _AiAssistantSectionState extends ConsumerState<_AiAssistantSection> {
+  String? _output;
+  bool _isLoading = false;
+
+  Future<void> _run(Future<String> Function() action) async {
+    setState(() {
+      _isLoading = true;
+      _output = null;
+    });
+    try {
+      final result = await action();
+      if (mounted) setState(() => _output = result);
+    } catch (e) {
+      if (mounted) setState(() => _output = 'Error: $e');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final db = ref.read(databaseProvider);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // ── Header ────────────────────────────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: Row(
+              children: [
+                Icon(Icons.auto_awesome_rounded, size: 16, color: cs.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'AI Assistant',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+
+          // ── Disclaimer caption ────────────────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              '⚠️ Rule-based outputs only. Not AI-generated diagnoses. '
+              'For clinical decision support only.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // ── Quick prompt buttons ──────────────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _PromptButton(
+                  key: const Key('ai_summarize_btn'),
+                  label: 'Summarize Patient',
+                  icon: Icons.summarize_rounded,
+                  onTap: () => _run(
+                    () => generatePatientSummary(widget.patientId, db),
+                  ),
+                ),
+                _PromptButton(
+                  key: const Key('ai_recent_visits_btn'),
+                  label: 'Recent Visits',
+                  icon: Icons.calendar_month_rounded,
+                  onTap: () => _run(() => _recentVisits(db)),
+                ),
+                _PromptButton(
+                  key: const Key('ai_medications_btn'),
+                  label: 'Current Medications',
+                  icon: Icons.medication_rounded,
+                  onTap: () => _run(() => _currentMedications(db)),
+                ),
+                _PromptButton(
+                  key: const Key('ai_high_risk_btn'),
+                  label: 'High-Risk Indicators',
+                  icon: Icons.warning_amber_rounded,
+                  onTap: () => _run(() => _highRiskIndicators(db)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // ── Output card ───────────────────────────────────────────────────
+          if (_isLoading)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_output != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: cs.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: cs.outlineVariant),
+                ),
+                child: SelectableText(
+                  _output!,
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
+            )
+          else
+            const SizedBox(height: 4),
+        ],
+      ),
+    );
+  }
+
+  // ── Local query helpers ─────────────────────────────────────────────────────
+
+  Future<String> _recentVisits(AppDatabase db) async {
+    final visits = await db.visitsDao.getVisitsForPatient(widget.patientId);
+    if (visits.isEmpty) return 'No visits recorded yet.';
+
+    final recent = visits.take(5);
+    final lines = recent.map((v) {
+      final date =
+          '${v.visitDate.day}/${v.visitDate.month}/${v.visitDate.year}';
+      final reason = v.reason?.isNotEmpty == true ? v.reason! : 'General visit';
+      return '• $date — $reason';
+    });
+    return 'Last ${recent.length} visits:\n${lines.join('\n')}';
+  }
+
+  Future<String> _currentMedications(AppDatabase db) async {
+    final cutoff = DateTime.now().subtract(const Duration(days: 30));
+    final visits = await db.visitsDao.getVisitsForPatient(widget.patientId);
+    final withRx = visits
+        .where(
+          (v) =>
+              v.prescriptionNotes != null &&
+              v.prescriptionNotes!.isNotEmpty &&
+              v.visitDate.isAfter(cutoff),
+        )
+        .toList();
+
+    if (withRx.isEmpty) {
+      return 'No active prescriptions found in the last 30 days.';
+    }
+
+    final lines = withRx.map((v) {
+      final date =
+          '${v.visitDate.day}/${v.visitDate.month}/${v.visitDate.year}';
+      return '• $date: ${v.prescriptionNotes}';
+    });
+    return 'Prescriptions (last 30 days):\n${lines.join('\n')}';
+  }
+
+  Future<String> _highRiskIndicators(AppDatabase db) async {
+    final vitals = await db.vitalsDao.getVitalsForPatient(widget.patientId);
+    if (vitals.isEmpty) return 'No vitals recorded — cannot assess risk.';
+
+    final latest = vitals.first;
+    final risks = <String>[];
+
+    final systolic = latest.bloodPressureSystolic ?? 0;
+    final diastolic = latest.bloodPressureDiastolic ?? 0;
+    if (systolic >= 180 || diastolic >= 120) {
+      risks.add(
+        '🔴 High BP ($systolic/$diastolic mmHg) — refer immediately.',
+      );
+    }
+
+    final sugar = latest.bloodSugar ?? 0;
+    if (sugar >= 250) {
+      risks.add(
+        '🔴 High blood sugar (${sugar.toStringAsFixed(1)} mg/dL) — refer immediately.',
+      );
+    }
+
+    if (risks.isEmpty) {
+      return '✅ No high-risk indicators currently flagged.\n'
+          '(BP: ${systolic > 0 ? '$systolic/$diastolic mmHg' : 'not recorded'}, '
+          'Sugar: ${sugar > 0 ? '${sugar.toStringAsFixed(1)} mg/dL' : 'not recorded'})';
+    }
+    return 'High-risk indicators:\n${risks.join('\n')}';
+  }
+}
+
+// ── Small prompt button chip ─────────────────────────────────────────────────
+
+class _PromptButton extends StatelessWidget {
+  const _PromptButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return ActionChip(
+      avatar: Icon(icon, size: 16, color: cs.primary),
+      label: Text(label),
+      onPressed: onTap,
+      backgroundColor: cs.primaryContainer,
+      labelStyle: TextStyle(
+        color: cs.onPrimaryContainer,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+      ),
     );
   }
 }

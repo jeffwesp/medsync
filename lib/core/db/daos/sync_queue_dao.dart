@@ -62,6 +62,50 @@ class SyncQueueDao extends DatabaseAccessor<AppDatabase>
   Stream<int> watchPendingCount() =>
       watchPendingSyncEntries().map((list) => list.length);
 
+  /// Stream of entries synced today.
+  Stream<List<SyncQueueData>> watchSyncedToday() {
+    final todayStart = DateTime.now().copyWith(
+      hour: 0,
+      minute: 0,
+      second: 0,
+      millisecond: 0,
+      microsecond: 0,
+    );
+    return (select(syncQueue)
+          ..where(
+            (e) =>
+                e.status.equals('synced') &
+                e.lastAttemptAt.isBiggerOrEqualValue(todayStart),
+          ))
+        .watch();
+  }
+
+  /// Stream of count of entries synced today.
+  Stream<int> watchSyncedTodayCount() =>
+      watchSyncedToday().map((list) => list.length);
+
+  /// Stream of all "failed" status entries (any retry count).
+  Stream<List<SyncQueueData>> watchFailedEntries() =>
+      (select(syncQueue)
+            ..where((e) => e.status.equals('failed'))
+            ..orderBy([(e) => OrderingTerm.desc(e.lastAttemptAt)]))
+          .watch();
+
+  /// Stream of entries that have permanently failed (retryCount >= 5).
+  Stream<List<SyncQueueData>> watchPermanentlyFailedEntries() =>
+      (select(syncQueue)
+            ..where(
+              (e) =>
+                  e.status.equals('failed') &
+                  e.retryCount.isBiggerOrEqualValue(5),
+            )
+            ..orderBy([(e) => OrderingTerm.desc(e.lastAttemptAt)]))
+          .watch();
+
+  /// Stream of count of permanently failed entries.
+  Stream<int> watchPermanentlyFailedCount() =>
+      watchPermanentlyFailedEntries().map((list) => list.length);
+
   /// Return all pending entry IDs for a specific record — used to show
   /// the pending-sync icon next to individual rows in lists.
   Future<bool> hasEntryForRecord(String recordId) async {

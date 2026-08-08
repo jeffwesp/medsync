@@ -3638,7 +3638,7 @@ class Document extends DataClass implements Insertable<Document> {
   /// when OCR has not been run yet).
   final String? ocrRawText;
 
-  /// JSON-encoded Map<String, String> of recognised lab field → value pairs
+  /// JSON-encoded `Map<String, String>` of recognised lab field → value pairs
   /// (nullable — only set when the OCR extractor finds matching patterns).
   final String? ocrExtractedFields;
 
@@ -4562,6 +4562,504 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   }
 }
 
+class $ConflictLogTable extends ConflictLog
+    with TableInfo<$ConflictLogTable, ConflictLogData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ConflictLogTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _targetTableMeta = const VerificationMeta(
+    'targetTable',
+  );
+  @override
+  late final GeneratedColumn<String> targetTable = GeneratedColumn<String>(
+    'table_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _recordIdMeta = const VerificationMeta(
+    'recordId',
+  );
+  @override
+  late final GeneratedColumn<String> recordId = GeneratedColumn<String>(
+    'record_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _localUpdatedAtMeta = const VerificationMeta(
+    'localUpdatedAt',
+  );
+  @override
+  late final GeneratedColumn<String> localUpdatedAt = GeneratedColumn<String>(
+    'local_updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _remoteUpdatedAtMeta = const VerificationMeta(
+    'remoteUpdatedAt',
+  );
+  @override
+  late final GeneratedColumn<String> remoteUpdatedAt = GeneratedColumn<String>(
+    'remote_updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _resolvedAtMeta = const VerificationMeta(
+    'resolvedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> resolvedAt = GeneratedColumn<DateTime>(
+    'resolved_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _resolutionMeta = const VerificationMeta(
+    'resolution',
+  );
+  @override
+  late final GeneratedColumn<String> resolution = GeneratedColumn<String>(
+    'resolution',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    targetTable,
+    recordId,
+    localUpdatedAt,
+    remoteUpdatedAt,
+    resolvedAt,
+    resolution,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'conflict_log';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ConflictLogData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('table_name')) {
+      context.handle(
+        _targetTableMeta,
+        targetTable.isAcceptableOrUnknown(
+          data['table_name']!,
+          _targetTableMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_targetTableMeta);
+    }
+    if (data.containsKey('record_id')) {
+      context.handle(
+        _recordIdMeta,
+        recordId.isAcceptableOrUnknown(data['record_id']!, _recordIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_recordIdMeta);
+    }
+    if (data.containsKey('local_updated_at')) {
+      context.handle(
+        _localUpdatedAtMeta,
+        localUpdatedAt.isAcceptableOrUnknown(
+          data['local_updated_at']!,
+          _localUpdatedAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_localUpdatedAtMeta);
+    }
+    if (data.containsKey('remote_updated_at')) {
+      context.handle(
+        _remoteUpdatedAtMeta,
+        remoteUpdatedAt.isAcceptableOrUnknown(
+          data['remote_updated_at']!,
+          _remoteUpdatedAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_remoteUpdatedAtMeta);
+    }
+    if (data.containsKey('resolved_at')) {
+      context.handle(
+        _resolvedAtMeta,
+        resolvedAt.isAcceptableOrUnknown(data['resolved_at']!, _resolvedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_resolvedAtMeta);
+    }
+    if (data.containsKey('resolution')) {
+      context.handle(
+        _resolutionMeta,
+        resolution.isAcceptableOrUnknown(data['resolution']!, _resolutionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_resolutionMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ConflictLogData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ConflictLogData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      targetTable: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}table_name'],
+      )!,
+      recordId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}record_id'],
+      )!,
+      localUpdatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_updated_at'],
+      )!,
+      remoteUpdatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}remote_updated_at'],
+      )!,
+      resolvedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}resolved_at'],
+      )!,
+      resolution: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}resolution'],
+      )!,
+    );
+  }
+
+  @override
+  $ConflictLogTable createAlias(String alias) {
+    return $ConflictLogTable(attachedDatabase, alias);
+  }
+}
+
+class ConflictLogData extends DataClass implements Insertable<ConflictLogData> {
+  /// Client-generated UUID.
+  final String id;
+
+  /// Name of the collection / local table: "Patients", "Visits", "Vitals", "Documents".
+  /// Named 'targetTable' to avoid collision with Drift's reserved getter.
+  /// The underlying SQLite column is 'table_name'.
+  final String targetTable;
+
+  /// UUID of the record that caused the conflict.
+  final String recordId;
+
+  /// The updatedAt value from the local sync-queue payload (ISO-8601).
+  final String localUpdatedAt;
+
+  /// The updatedAt Timestamp read back from Firestore (ISO-8601).
+  final String remoteUpdatedAt;
+
+  /// When the conflict was detected and a resolution was logged.
+  final DateTime resolvedAt;
+
+  /// Always "remote_wins" or "local_wins".
+  final String resolution;
+  const ConflictLogData({
+    required this.id,
+    required this.targetTable,
+    required this.recordId,
+    required this.localUpdatedAt,
+    required this.remoteUpdatedAt,
+    required this.resolvedAt,
+    required this.resolution,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['table_name'] = Variable<String>(targetTable);
+    map['record_id'] = Variable<String>(recordId);
+    map['local_updated_at'] = Variable<String>(localUpdatedAt);
+    map['remote_updated_at'] = Variable<String>(remoteUpdatedAt);
+    map['resolved_at'] = Variable<DateTime>(resolvedAt);
+    map['resolution'] = Variable<String>(resolution);
+    return map;
+  }
+
+  ConflictLogCompanion toCompanion(bool nullToAbsent) {
+    return ConflictLogCompanion(
+      id: Value(id),
+      targetTable: Value(targetTable),
+      recordId: Value(recordId),
+      localUpdatedAt: Value(localUpdatedAt),
+      remoteUpdatedAt: Value(remoteUpdatedAt),
+      resolvedAt: Value(resolvedAt),
+      resolution: Value(resolution),
+    );
+  }
+
+  factory ConflictLogData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ConflictLogData(
+      id: serializer.fromJson<String>(json['id']),
+      targetTable: serializer.fromJson<String>(json['targetTable']),
+      recordId: serializer.fromJson<String>(json['recordId']),
+      localUpdatedAt: serializer.fromJson<String>(json['localUpdatedAt']),
+      remoteUpdatedAt: serializer.fromJson<String>(json['remoteUpdatedAt']),
+      resolvedAt: serializer.fromJson<DateTime>(json['resolvedAt']),
+      resolution: serializer.fromJson<String>(json['resolution']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'targetTable': serializer.toJson<String>(targetTable),
+      'recordId': serializer.toJson<String>(recordId),
+      'localUpdatedAt': serializer.toJson<String>(localUpdatedAt),
+      'remoteUpdatedAt': serializer.toJson<String>(remoteUpdatedAt),
+      'resolvedAt': serializer.toJson<DateTime>(resolvedAt),
+      'resolution': serializer.toJson<String>(resolution),
+    };
+  }
+
+  ConflictLogData copyWith({
+    String? id,
+    String? targetTable,
+    String? recordId,
+    String? localUpdatedAt,
+    String? remoteUpdatedAt,
+    DateTime? resolvedAt,
+    String? resolution,
+  }) => ConflictLogData(
+    id: id ?? this.id,
+    targetTable: targetTable ?? this.targetTable,
+    recordId: recordId ?? this.recordId,
+    localUpdatedAt: localUpdatedAt ?? this.localUpdatedAt,
+    remoteUpdatedAt: remoteUpdatedAt ?? this.remoteUpdatedAt,
+    resolvedAt: resolvedAt ?? this.resolvedAt,
+    resolution: resolution ?? this.resolution,
+  );
+  ConflictLogData copyWithCompanion(ConflictLogCompanion data) {
+    return ConflictLogData(
+      id: data.id.present ? data.id.value : this.id,
+      targetTable: data.targetTable.present
+          ? data.targetTable.value
+          : this.targetTable,
+      recordId: data.recordId.present ? data.recordId.value : this.recordId,
+      localUpdatedAt: data.localUpdatedAt.present
+          ? data.localUpdatedAt.value
+          : this.localUpdatedAt,
+      remoteUpdatedAt: data.remoteUpdatedAt.present
+          ? data.remoteUpdatedAt.value
+          : this.remoteUpdatedAt,
+      resolvedAt: data.resolvedAt.present
+          ? data.resolvedAt.value
+          : this.resolvedAt,
+      resolution: data.resolution.present
+          ? data.resolution.value
+          : this.resolution,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ConflictLogData(')
+          ..write('id: $id, ')
+          ..write('targetTable: $targetTable, ')
+          ..write('recordId: $recordId, ')
+          ..write('localUpdatedAt: $localUpdatedAt, ')
+          ..write('remoteUpdatedAt: $remoteUpdatedAt, ')
+          ..write('resolvedAt: $resolvedAt, ')
+          ..write('resolution: $resolution')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    targetTable,
+    recordId,
+    localUpdatedAt,
+    remoteUpdatedAt,
+    resolvedAt,
+    resolution,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ConflictLogData &&
+          other.id == this.id &&
+          other.targetTable == this.targetTable &&
+          other.recordId == this.recordId &&
+          other.localUpdatedAt == this.localUpdatedAt &&
+          other.remoteUpdatedAt == this.remoteUpdatedAt &&
+          other.resolvedAt == this.resolvedAt &&
+          other.resolution == this.resolution);
+}
+
+class ConflictLogCompanion extends UpdateCompanion<ConflictLogData> {
+  final Value<String> id;
+  final Value<String> targetTable;
+  final Value<String> recordId;
+  final Value<String> localUpdatedAt;
+  final Value<String> remoteUpdatedAt;
+  final Value<DateTime> resolvedAt;
+  final Value<String> resolution;
+  final Value<int> rowid;
+  const ConflictLogCompanion({
+    this.id = const Value.absent(),
+    this.targetTable = const Value.absent(),
+    this.recordId = const Value.absent(),
+    this.localUpdatedAt = const Value.absent(),
+    this.remoteUpdatedAt = const Value.absent(),
+    this.resolvedAt = const Value.absent(),
+    this.resolution = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ConflictLogCompanion.insert({
+    required String id,
+    required String targetTable,
+    required String recordId,
+    required String localUpdatedAt,
+    required String remoteUpdatedAt,
+    required DateTime resolvedAt,
+    required String resolution,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       targetTable = Value(targetTable),
+       recordId = Value(recordId),
+       localUpdatedAt = Value(localUpdatedAt),
+       remoteUpdatedAt = Value(remoteUpdatedAt),
+       resolvedAt = Value(resolvedAt),
+       resolution = Value(resolution);
+  static Insertable<ConflictLogData> custom({
+    Expression<String>? id,
+    Expression<String>? targetTable,
+    Expression<String>? recordId,
+    Expression<String>? localUpdatedAt,
+    Expression<String>? remoteUpdatedAt,
+    Expression<DateTime>? resolvedAt,
+    Expression<String>? resolution,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (targetTable != null) 'table_name': targetTable,
+      if (recordId != null) 'record_id': recordId,
+      if (localUpdatedAt != null) 'local_updated_at': localUpdatedAt,
+      if (remoteUpdatedAt != null) 'remote_updated_at': remoteUpdatedAt,
+      if (resolvedAt != null) 'resolved_at': resolvedAt,
+      if (resolution != null) 'resolution': resolution,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ConflictLogCompanion copyWith({
+    Value<String>? id,
+    Value<String>? targetTable,
+    Value<String>? recordId,
+    Value<String>? localUpdatedAt,
+    Value<String>? remoteUpdatedAt,
+    Value<DateTime>? resolvedAt,
+    Value<String>? resolution,
+    Value<int>? rowid,
+  }) {
+    return ConflictLogCompanion(
+      id: id ?? this.id,
+      targetTable: targetTable ?? this.targetTable,
+      recordId: recordId ?? this.recordId,
+      localUpdatedAt: localUpdatedAt ?? this.localUpdatedAt,
+      remoteUpdatedAt: remoteUpdatedAt ?? this.remoteUpdatedAt,
+      resolvedAt: resolvedAt ?? this.resolvedAt,
+      resolution: resolution ?? this.resolution,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (targetTable.present) {
+      map['table_name'] = Variable<String>(targetTable.value);
+    }
+    if (recordId.present) {
+      map['record_id'] = Variable<String>(recordId.value);
+    }
+    if (localUpdatedAt.present) {
+      map['local_updated_at'] = Variable<String>(localUpdatedAt.value);
+    }
+    if (remoteUpdatedAt.present) {
+      map['remote_updated_at'] = Variable<String>(remoteUpdatedAt.value);
+    }
+    if (resolvedAt.present) {
+      map['resolved_at'] = Variable<DateTime>(resolvedAt.value);
+    }
+    if (resolution.present) {
+      map['resolution'] = Variable<String>(resolution.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ConflictLogCompanion(')
+          ..write('id: $id, ')
+          ..write('targetTable: $targetTable, ')
+          ..write('recordId: $recordId, ')
+          ..write('localUpdatedAt: $localUpdatedAt, ')
+          ..write('remoteUpdatedAt: $remoteUpdatedAt, ')
+          ..write('resolvedAt: $resolvedAt, ')
+          ..write('resolution: $resolution, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -4571,12 +5069,16 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $VitalsTable vitals = $VitalsTable(this);
   late final $DocumentsTable documents = $DocumentsTable(this);
   late final $SyncQueueTable syncQueue = $SyncQueueTable(this);
+  late final $ConflictLogTable conflictLog = $ConflictLogTable(this);
   late final PatientsDao patientsDao = PatientsDao(this as AppDatabase);
   late final UsersDao usersDao = UsersDao(this as AppDatabase);
   late final VisitsDao visitsDao = VisitsDao(this as AppDatabase);
   late final VitalsDao vitalsDao = VitalsDao(this as AppDatabase);
   late final DocumentsDao documentsDao = DocumentsDao(this as AppDatabase);
   late final SyncQueueDao syncQueueDao = SyncQueueDao(this as AppDatabase);
+  late final ConflictLogDao conflictLogDao = ConflictLogDao(
+    this as AppDatabase,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4588,6 +5090,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     vitals,
     documents,
     syncQueue,
+    conflictLog,
   ];
 }
 
@@ -7829,6 +8332,254 @@ typedef $$SyncQueueTableProcessedTableManager =
       SyncQueueData,
       PrefetchHooks Function()
     >;
+typedef $$ConflictLogTableCreateCompanionBuilder =
+    ConflictLogCompanion Function({
+      required String id,
+      required String targetTable,
+      required String recordId,
+      required String localUpdatedAt,
+      required String remoteUpdatedAt,
+      required DateTime resolvedAt,
+      required String resolution,
+      Value<int> rowid,
+    });
+typedef $$ConflictLogTableUpdateCompanionBuilder =
+    ConflictLogCompanion Function({
+      Value<String> id,
+      Value<String> targetTable,
+      Value<String> recordId,
+      Value<String> localUpdatedAt,
+      Value<String> remoteUpdatedAt,
+      Value<DateTime> resolvedAt,
+      Value<String> resolution,
+      Value<int> rowid,
+    });
+
+class $$ConflictLogTableFilterComposer
+    extends Composer<_$AppDatabase, $ConflictLogTable> {
+  $$ConflictLogTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetTable => $composableBuilder(
+    column: $table.targetTable,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get recordId => $composableBuilder(
+    column: $table.recordId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localUpdatedAt => $composableBuilder(
+    column: $table.localUpdatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get remoteUpdatedAt => $composableBuilder(
+    column: $table.remoteUpdatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get resolution => $composableBuilder(
+    column: $table.resolution,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ConflictLogTableOrderingComposer
+    extends Composer<_$AppDatabase, $ConflictLogTable> {
+  $$ConflictLogTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetTable => $composableBuilder(
+    column: $table.targetTable,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get recordId => $composableBuilder(
+    column: $table.recordId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localUpdatedAt => $composableBuilder(
+    column: $table.localUpdatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get remoteUpdatedAt => $composableBuilder(
+    column: $table.remoteUpdatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get resolution => $composableBuilder(
+    column: $table.resolution,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ConflictLogTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ConflictLogTable> {
+  $$ConflictLogTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get targetTable => $composableBuilder(
+    column: $table.targetTable,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get recordId =>
+      $composableBuilder(column: $table.recordId, builder: (column) => column);
+
+  GeneratedColumn<String> get localUpdatedAt => $composableBuilder(
+    column: $table.localUpdatedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get remoteUpdatedAt => $composableBuilder(
+    column: $table.remoteUpdatedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get resolution => $composableBuilder(
+    column: $table.resolution,
+    builder: (column) => column,
+  );
+}
+
+class $$ConflictLogTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ConflictLogTable,
+          ConflictLogData,
+          $$ConflictLogTableFilterComposer,
+          $$ConflictLogTableOrderingComposer,
+          $$ConflictLogTableAnnotationComposer,
+          $$ConflictLogTableCreateCompanionBuilder,
+          $$ConflictLogTableUpdateCompanionBuilder,
+          (
+            ConflictLogData,
+            BaseReferences<_$AppDatabase, $ConflictLogTable, ConflictLogData>,
+          ),
+          ConflictLogData,
+          PrefetchHooks Function()
+        > {
+  $$ConflictLogTableTableManager(_$AppDatabase db, $ConflictLogTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ConflictLogTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ConflictLogTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ConflictLogTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> targetTable = const Value.absent(),
+                Value<String> recordId = const Value.absent(),
+                Value<String> localUpdatedAt = const Value.absent(),
+                Value<String> remoteUpdatedAt = const Value.absent(),
+                Value<DateTime> resolvedAt = const Value.absent(),
+                Value<String> resolution = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ConflictLogCompanion(
+                id: id,
+                targetTable: targetTable,
+                recordId: recordId,
+                localUpdatedAt: localUpdatedAt,
+                remoteUpdatedAt: remoteUpdatedAt,
+                resolvedAt: resolvedAt,
+                resolution: resolution,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String targetTable,
+                required String recordId,
+                required String localUpdatedAt,
+                required String remoteUpdatedAt,
+                required DateTime resolvedAt,
+                required String resolution,
+                Value<int> rowid = const Value.absent(),
+              }) => ConflictLogCompanion.insert(
+                id: id,
+                targetTable: targetTable,
+                recordId: recordId,
+                localUpdatedAt: localUpdatedAt,
+                remoteUpdatedAt: remoteUpdatedAt,
+                resolvedAt: resolvedAt,
+                resolution: resolution,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ConflictLogTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ConflictLogTable,
+      ConflictLogData,
+      $$ConflictLogTableFilterComposer,
+      $$ConflictLogTableOrderingComposer,
+      $$ConflictLogTableAnnotationComposer,
+      $$ConflictLogTableCreateCompanionBuilder,
+      $$ConflictLogTableUpdateCompanionBuilder,
+      (
+        ConflictLogData,
+        BaseReferences<_$AppDatabase, $ConflictLogTable, ConflictLogData>,
+      ),
+      ConflictLogData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -7845,4 +8596,6 @@ class $AppDatabaseManager {
       $$DocumentsTableTableManager(_db, _db.documents);
   $$SyncQueueTableTableManager get syncQueue =>
       $$SyncQueueTableTableManager(_db, _db.syncQueue);
+  $$ConflictLogTableTableManager get conflictLog =>
+      $$ConflictLogTableTableManager(_db, _db.conflictLog);
 }

@@ -12,7 +12,13 @@ class UsersDao extends DatabaseAccessor<AppDatabase> with _$UsersDaoMixin {
   Future<void> insertUser(UsersCompanion companion) =>
       into(users).insert(companion);
 
-  /// Look up a user by username — returns null if not found.
+  /// Upsert a user by primary key — used after Firebase login to cache
+  /// the Firebase profile locally.  On conflict (same id), the row is
+  /// replaced with the new values.
+  Future<void> upsertUser(UsersCompanion companion) =>
+      into(users).insertOnConflictUpdate(companion);
+
+  /// Look up a user by username — kept for legacy compatibility.
   Future<User?> getUserByUsername(String username) =>
       (select(users)..where((u) => u.username.equals(username)))
           .getSingleOrNull();
@@ -21,7 +27,7 @@ class UsersDao extends DatabaseAccessor<AppDatabase> with _$UsersDaoMixin {
   Future<User?> getUserById(String id) =>
       (select(users)..where((u) => u.id.equals(id))).getSingleOrNull();
 
-  /// Return the total number of users (used to detect first-run seeding).
+  /// Return the total number of users.
   Future<int> countUsers() async {
     final count = users.id.count();
     final query = selectOnly(users)..addColumns([count]);

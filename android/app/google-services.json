@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "933069163928",
+    "project_id": "medai-mvp",
+    "storage_bucket": "medai-mvp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:933069163928:android:3d029dbed10098608b6fed",
+        "android_client_info": {
+          "package_name": "com.renewa.medsync"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBUSBrCUGvFxmQSeIop_2pqgvKhKXf-Rzg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -95,6 +95,17 @@ class _PatientNewScreenState extends ConsumerState<PatientNewScreen> {
     super.dispose();
   }
 
+  /// Auto-calculates age from a given DOB relative to today.
+  int _calcAge(DateTime dob) {
+    final now = DateTime.now();
+    int age = now.year - dob.year;
+    if (now.month < dob.month ||
+        (now.month == dob.month && now.day < dob.day)) {
+      age--;
+    }
+    return age < 0 ? 0 : age;
+  }
+
   Future<void> _pickDOB() async {
     final picked = await showDatePicker(
       context: context,
@@ -102,7 +113,12 @@ class _PatientNewScreenState extends ConsumerState<PatientNewScreen> {
       firstDate: DateTime(1900),
       lastDate: DateTime.now(),
     );
-    if (picked != null) setState(() => _dateOfBirth = picked);
+    if (picked != null) {
+      setState(() {
+        _dateOfBirth = picked;
+        _ageCtrl.text = _calcAge(picked).toString();
+      });
+    }
   }
 
   Future<void> _submit() async {
@@ -229,17 +245,58 @@ class _PatientNewScreenState extends ConsumerState<PatientNewScreen> {
             ),
             const SizedBox(height: 14),
 
-            // Age
+            // Date of Birth (pick first → age auto-fills)
+            InkWell(
+              key: const Key('patient_dob_field'),
+              onTap: _pickDOB,
+              child: InputDecorator(
+                decoration: InputDecoration(
+                  labelText: 'Date of Birth',
+                  border: const OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.calendar_today_outlined),
+                  suffixIcon: _dateOfBirth != null
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          tooltip: 'Clear date',
+                          onPressed: () => setState(() {
+                            _dateOfBirth = null;
+                            _ageCtrl.clear();
+                          }),
+                        )
+                      : null,
+                ),
+                child: Text(
+                  _dateOfBirth == null
+                      ? 'Tap to select'
+                      : '${_dateOfBirth!.day.toString().padLeft(2, '0')}'
+                          '/${_dateOfBirth!.month.toString().padLeft(2, '0')}'
+                          '/${_dateOfBirth!.year}',
+                  style: _dateOfBirth == null
+                      ? TextStyle(color: theme.colorScheme.onSurfaceVariant)
+                      : null,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // Age (auto-filled from DOB; can also be typed manually)
             TextFormField(
               key: const Key('patient_age_field'),
               controller: _ageCtrl,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Age',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.cake_outlined),
+                border: const OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.cake_outlined),
+                helperText: _dateOfBirth != null
+                    ? 'Calculated from date of birth'
+                    : 'Or pick a date of birth above',
               ),
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (_) {
+                // Typing age manually → clear linked DOB
+                if (_dateOfBirth != null) setState(() => _dateOfBirth = null);
+              },
               validator: (v) {
                 if (v == null || v.isEmpty) return null;
                 final n = int.tryParse(v);
@@ -263,28 +320,6 @@ class _PatientNewScreenState extends ConsumerState<PatientNewScreen> {
                   .map((g) => DropdownMenuItem(value: g, child: Text(g)))
                   .toList(),
               onChanged: (v) => setState(() => _gender = v),
-            ),
-            const SizedBox(height: 14),
-
-            // Date of Birth
-            InkWell(
-              key: const Key('patient_dob_field'),
-              onTap: _pickDOB,
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Date of Birth',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.calendar_today_outlined),
-                ),
-                child: Text(
-                  _dateOfBirth == null
-                      ? 'Tap to select'
-                      : '${_dateOfBirth!.day}/${_dateOfBirth!.month}/${_dateOfBirth!.year}',
-                  style: _dateOfBirth == null
-                      ? TextStyle(color: theme.colorScheme.onSurfaceVariant)
-                      : null,
-                ),
-              ),
             ),
             const SizedBox(height: 14),
 
