@@ -59,7 +59,7 @@ class AppDatabase extends _$AppDatabase {
   ConflictLogDao get conflictLogDao => ConflictLogDao(this);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
